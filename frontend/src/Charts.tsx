@@ -184,6 +184,18 @@ function PairedResults({ trials }: { trials: Trial[] }) {
       "lower",
     ],
     ["Completed trips", (t) => t.metrics.exited, "", "higher"],
+    [
+      "Mean intersection traversal",
+      (t) => t.metrics.performance?.meanCrossingTime,
+      "s",
+      "lower",
+    ],
+    [
+      "Completed intersection traversals",
+      (t) => t.metrics.performance?.crossingsCompleted,
+      "",
+      "higher",
+    ],
     ["Throughput", (t) => t.metrics.throughput, "veh/h", "higher"],
     [
       "Mean stopped delay",

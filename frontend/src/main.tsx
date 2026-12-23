@@ -182,6 +182,7 @@ function App() {
       congestion: true,
       details: true,
       coordination: false,
+      paths: false,
     }),
     [history, setHistory] = useState<Snapshot[]>([]);
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
@@ -427,7 +428,9 @@ function App() {
     );
     let draft = measuredDemand
       ? { ...override, demand: measuredDemand / 3600, peakMultiplier: 1 }
-      : override;
+      : entry.id === "mcbean-newhall"
+        ? { ...override, demand: 5000 / 3600, peakMultiplier: 1 }
+        : override;
     if (
       effectivePolicy(config).signalMode === "COORDINATED" &&
       entry.id !== "arterial"
@@ -617,6 +620,8 @@ function App() {
         "speedDeficitVehicleHours",
         "pendingVehicleHours",
         "peakNetworkQueue",
+        "meanCrossingTime",
+        "crossingsCompleted",
       ] as const;
       download(
         "flow-experiment-" + job.id + ".csv",
@@ -645,7 +650,7 @@ function App() {
   const historicalProfile = state?.network.demandMovements?.length
     ? catalog.find(
         (entry) =>
-          entry.id.startsWith("mcbean-valencia-") &&
+          entry.category === "Santa Clarita" &&
           JSON.stringify(entry.network?.demandMovements) ===
             JSON.stringify(state.network.demandMovements),
       )
@@ -896,7 +901,7 @@ function App() {
                 configured veh/h · April 11, 2017 · OSM-derived geometry ·
                 modeled signal timing and driving.{" "}
                 <a
-                  href="https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=67"
+                  href={`https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=${historicalProfile.id.includes("magic") ? 70 : 67}`}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -1304,7 +1309,15 @@ function App() {
                             <dt>Lane</dt>
                             <dd>{vehicle.lane + 1}</dd>
                             <dt>Position</dt>
-                            <dd>{number(vehicle.position, 1)} m</dd>
+                            <dd>
+                              {number(
+                                vehicle.crossing?.position ?? vehicle.position,
+                                1,
+                              )}{" "}
+                              m {vehicle.crossing ? "· intersection" : ""}
+                            </dd>
+                            <dt>Movement</dt>
+                            <dd>{vehicle.intention ?? "—"}</dd>
                             <dt>Speed</dt>
                             <dd>{number(vehicle.speed * 3.6, 1)} km/h</dd>
                             <dt>Acceleration</dt>
@@ -1361,8 +1374,8 @@ function App() {
                                       ? "Yield priority"
                                       : "Uncontrolled"}
                               </dd>
-                              <dt>Green approach</dt>
-                              <dd>{signal?.green ?? "—"}</dd>
+                              <dt>Signal phase</dt>
+                              <dd>{signal?.stage ?? signal?.green ?? "—"}</dd>
                               <dt>Phase age</dt>
                               <dd>{number(signal?.phaseAge ?? 0, 1)} s</dd>
                               <dt>Time remaining</dt>
@@ -1394,7 +1407,11 @@ function App() {
                                           {signal
                                             ? signal.clearance
                                               ? "Clearance"
-                                              : signal.green === r.id
+                                              : (
+                                                    signal.greenRoads ?? [
+                                                      signal.green,
+                                                    ]
+                                                  ).includes(r.id)
                                                 ? "Green"
                                                 : "Red"
                                             : r.priority && r.priority > 1
@@ -2338,6 +2355,14 @@ function App() {
                         [
                           "Peak network queue (veh)",
                           m?.performance?.peakNetworkQueue,
+                        ],
+                        [
+                          "Mean intersection traversal (s)",
+                          m?.performance?.meanCrossingTime,
+                        ],
+                        [
+                          "Completed intersection traversals",
+                          m?.performance?.crossingsCompleted,
                         ],
                         [
                           "Road-speed time loss (veh·h)",

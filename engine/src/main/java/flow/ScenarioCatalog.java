@@ -37,6 +37,33 @@ public final class ScenarioCatalog {
               "Advanced",
               HistoricalIntersection.mcBeanValencia(true)),
           new Entry(
+              "mcbean-magic-am",
+              "McBean Parkway × Magic Mountain Parkway · AM",
+              "Santa Clarita",
+              "April 11, 2017 measured morning turning movements (4,927 veh/h), observed turn lane"
+                  + " groups, simplified OSM centerlines and modeled protected signals.",
+              "Historical demand · protected turn phases",
+              "Advanced",
+              SantaClaritaIntersections.magicMountain(false)),
+          new Entry(
+              "mcbean-magic-pm",
+              "McBean Parkway × Magic Mountain Parkway · PM",
+              "Santa Clarita",
+              "April 11, 2017 evening peak movements (7,094 veh/h), observed lane groups and"
+                  + " simplified OSM centerlines; signal timing is modeled.",
+              "Historical demand · protected turn phases",
+              "Advanced",
+              SantaClaritaIntersections.magicMountain(true)),
+          new Entry(
+              "mcbean-newhall",
+              "McBean Parkway × Newhall Ranch Road",
+              "Santa Clarita",
+              "OSM-derived geometry, approximate lane movement groups and posted speed tags."
+                  + " Directional demand and phase timing are modeled.",
+              "Synthetic demand · protected turn phases",
+              "Advanced",
+              SantaClaritaIntersections.newhallRanch()),
+          new Entry(
               "four-way",
               "Four-way signalized",
               "Intersections",

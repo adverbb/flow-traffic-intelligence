@@ -1,5 +1,7 @@
 # Performance analytics and Santa Clarita demand
 
+> Archived model report. The [lane-connected intersection revision](INTERSECTION_MOVEMENTS.md) supersedes the abstract crossing reservation, adds measured traversal time, and introduces new strategy comparisons. Values below describe the previous engine version.
+
 ## Reproducing an experiment
 
 1. Open Scenarios and select McBean Parkway × Valencia Boulevard (AM or PM). Load the scenario. The historical total arrival rate and turning-movement distribution initialize the simulation.

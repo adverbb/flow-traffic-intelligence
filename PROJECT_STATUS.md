@@ -16,7 +16,7 @@
 
 ## Outstanding research and deployment work
 
-- Movement-level conflict geometry, protected turn phases, turn-specific lanes, multi-lane roundabouts, pedestrian interactions and partial lane closures need deeper engine support. The catalog represents only implemented rules.
+- Movement-level connectors, turn-specific lanes and protected phases have since been added. Multi-lane roundabouts, protected-permissive movements, pedestrian interactions and partial lane closures need deeper engine support.
 - Cooperative lane changes use bounded requests and conservative gap safety, with low conversion in the tested on-ramp workload. Full delayed-message protocol and cross-link merge negotiation remain research directions.
 - The pressure and progression controllers are simplified and have no real-world stability or effectiveness guarantee. Vehicle and demand parameters are synthetic, without calibration to a real traffic dataset or SUMO.
 - Synchronized dual-map playback, recorded timeline scrubbing, more detailed route-delay estimation and advanced movement-level control remain future work. Paired batch results, graph previews and generation-safe live playback are implemented.
@@ -31,3 +31,10 @@ See [overhaul report](docs/OVERHAUL_REPORT.md), [original research methodology](
 - Added measured queue exposure, stopped vehicle-time, idle-time proxy, nominal utilization, distinct capacity-blocked demand, trip-time variability, excessive-delay share, and directional approach waiting.
 - Added explicitly captured, persistent, locked, restorable baseline configuration and matched-seed comparisons that reject changed demand/topology. Results and both configurations are archived in experiment history.
 - Remaining: calibrated geographic geometry, protected movement groups and actual timings, additional intersections, long-horizon warm-up/drain analysis, external measurement validation, physical crossing-time measurement and a credible emissions model.
+
+## Lane-connected intersection milestone
+
+- Shared lane geometry, explicit Bézier connectors, approach movement permissions, lane-level signals, protected left and through/right phases, yellow and extended all-red clearance, measured traversal duration and interactive path overlays implemented.
+- Added McBean/Magic Mountain historical AM and PM scenarios and McBean/Newhall Ranch geometry with modeled demand.
+- Completed 90 controlled strategy trials across five scenario profiles. See [study and limitations](docs/INTERSECTION_MOVEMENTS.md).
+- Remaining calibration: exact lane tapers, slip and permissive turns, crosswalks, swept-body collision envelopes, verified timing plans, and comparison against observed downstream capacity.

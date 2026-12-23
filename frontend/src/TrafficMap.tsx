@@ -3,13 +3,26 @@ import { Crosshair, LocateFixed, ChevronDown } from "lucide-react";
 import type { CSSProperties } from "react";
 import maplibregl, { GeoJSONSource, Map as GLMap } from "maplibre-gl";
 import type { FeatureCollection, Feature, Geometry } from "geojson";
-import type { Network, Selection, Snapshot } from "./types";
+import type {
+  Network,
+  Selection,
+  Snapshot,
+  Vehicle,
+  ConnectorPath,
+} from "./types";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 type Coordinate = [number, number];
 type ShapePoint = { x: number; y: number };
 type RoadGeometry = { shape: ShapePoint[]; lengths: number[]; total: number };
-type RenderedPose = { coordinate: Coordinate; bearing: number };
+type RenderedPose = {
+  coordinate: Coordinate;
+  bearing: number;
+  crossingId?: string;
+  station?: number;
+  crossingPath?: ConnectorPath;
+  roadId?: string;
+};
 const empty: FeatureCollection = { type: "FeatureCollection", features: [] };
 const laneWidth = 3.2;
 const firstLaneOffset = 3.3;
@@ -42,9 +55,14 @@ function point(network: Network, x: number, y: number): Coordinate {
 
 function geometryFor(network: Network, id: string): RoadGeometry {
   const road = network.roads[id];
-  const shape = road.shape?.length
-    ? road.shape
-    : [network.junctions[road.from], network.junctions[road.to]];
+  const shape =
+    network.geometry?.roads[id]?.shape ??
+    (road.shape?.length
+      ? road.shape
+      : [network.junctions[road.from], network.junctions[road.to]]);
+  return pathGeometry(shape);
+}
+function pathGeometry(shape: ShapePoint[]): RoadGeometry {
   const lengths = shape
     .slice(1)
     .map((b, i) => Math.hypot(b.x - shape[i].x, b.y - shape[i].y));
@@ -94,6 +112,130 @@ function roadLine(
   });
 }
 
+function vehiclePose(
+  network: Network,
+  geometry: Map<string, RoadGeometry>,
+  v: Vehicle,
+): RenderedPose {
+  if (v.crossing)
+    return {
+      ...poseAt(
+        network,
+        pathGeometry(v.crossing.shape),
+        v.crossing.position / v.crossing.length,
+        0,
+      ),
+      crossingId: v.crossing.id,
+      station: v.crossing.position,
+      crossingPath: v.crossing,
+      roadId: v.road,
+    };
+  const path = geometry.get(v.road)!;
+  const roadPath = network.geometry?.roads[v.road];
+  const lane = roadPath?.lanes?.[v.lane];
+  if (lane)
+    return poseAt(
+      network,
+      pathGeometry(lane.shape),
+      v.position / roadPath!.length,
+      0,
+    );
+  return poseAt(
+    network,
+    path,
+    v.position / (roadPath?.length ?? network.roads[v.road].length),
+    firstLaneOffset + v.lane * laneWidth,
+  );
+}
+function mixPose(a: RenderedPose, b: RenderedPose, t: number): RenderedPose {
+  const turn = ((b.bearing - a.bearing + 540) % 360) - 180;
+  return {
+    coordinate: [
+      a.coordinate[0] + (b.coordinate[0] - a.coordinate[0]) * t,
+      a.coordinate[1] + (b.coordinate[1] - a.coordinate[1]) * t,
+    ],
+    bearing: a.bearing + turn * t,
+    roadId: a.roadId,
+  };
+}
+function meters(network: Network, a: Coordinate, b: Coordinate) {
+  return Math.hypot(
+    (a[0] - b[0]) *
+      111320 *
+      Math.cos(((network.originLat ?? 0) * Math.PI) / 180),
+    (a[1] - b[1]) * 110540,
+  );
+}
+function interpolateVehicle(
+  network: Network,
+  start: RenderedPose,
+  target: RenderedPose,
+  path: ConnectorPath | undefined,
+  progress: number,
+): RenderedPose {
+  if (progress >= 1) return target;
+  if (!path) return mixPose(start, target, progress);
+  const geometry = pathGeometry(path.shape);
+  const station = (value: number): RenderedPose => ({
+    ...poseAt(network, geometry, value / path.length, 0),
+    crossingPath: path,
+    crossingId: path.id,
+    station: value,
+    roadId: start.roadId,
+  });
+  const beginning = station(0),
+    ending = station(path.length);
+  const from = start.crossingId === path.id ? (start.station ?? 0) : 0;
+  const to =
+    target.crossingId === path.id
+      ? (target.station ?? path.length)
+      : path.length;
+  const before =
+    start.crossingId === path.id
+      ? 0
+      : meters(network, start.coordinate, beginning.coordinate);
+  const after =
+    target.crossingId === path.id
+      ? 0
+      : meters(network, ending.coordinate, target.coordinate);
+  const length = before + Math.max(0, to - from) + after;
+  if (length < 1e-8) return target;
+  const traveled = length * progress;
+  if (traveled < before) return mixPose(start, beginning, traveled / before);
+  if (traveled < before + Math.max(0, to - from))
+    return station(from + traveled - before);
+  return after > 0
+    ? {
+        ...mixPose(
+          ending,
+          target,
+          Math.min(1, (traveled - before - (to - from)) / after),
+        ),
+        roadId: target.roadId,
+      }
+    : target;
+}
+function hull(points: Coordinate[]): Coordinate[] {
+  const ordered = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (a: Coordinate, b: Coordinate, c: Coordinate) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const chain = (items: Coordinate[]) => {
+    const out: Coordinate[] = [];
+    for (const p of items) {
+      while (
+        out.length >= 2 &&
+        cross(out[out.length - 2], out[out.length - 1], p) <= 0
+      )
+        out.pop();
+      out.push(p);
+    }
+    return out;
+  };
+  const result = chain(ordered)
+    .slice(0, -1)
+    .concat(chain(ordered.reverse()).slice(0, -1));
+  return [...result, result[0]];
+}
 function feature(
   geometry: Geometry,
   properties: Record<string, unknown> = {},
@@ -108,7 +250,7 @@ function setFeatures(map: GLMap, id: string, features: Feature[]) {
   });
 }
 
-function vehicleImage(color: string): ImageData {
+function vehicleImage(color: string, turn?: "LEFT" | "RIGHT"): ImageData {
   const canvas = document.createElement("canvas");
   canvas.width = 24;
   canvas.height = 42;
@@ -132,6 +274,12 @@ function vehicleImage(color: string): ImageData {
   ctx.fillStyle = "#b44d54";
   ctx.fillRect(5, 34, 4, 3);
   ctx.fillRect(15, 34, 4, 3);
+  if (turn) {
+    ctx.fillStyle = "#ffc45d";
+    const x = turn === "LEFT" ? 3 : 17;
+    ctx.fillRect(x, 4, 4, 6);
+    ctx.fillRect(x, 32, 4, 6);
+  }
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
@@ -246,6 +394,8 @@ export default function TrafficMap({
         style: {
           version: 8,
           sources: {
+            pavement: { type: "geojson", data: empty },
+            connectors: { type: "geojson", data: empty },
             roads: { type: "geojson", data: empty },
             markings: { type: "geojson", data: empty },
             lanes: { type: "geojson", data: empty },
@@ -274,16 +424,14 @@ export default function TrafficMap({
                 "line-color": "#52616a",
                 "line-width": [
                   "interpolate",
-                  ["linear"],
+                  ["exponential", 2],
                   ["zoom"],
                   13,
-                  ["+", 3, ["*", ["get", "lanes"], 2]],
+                  ["+", 2.5, ["*", ["get", "lanes"], 0.4]],
                   17,
-                  ["+", 4, ["*", ["get", "lanes"], 5]],
-                  19,
-                  ["+", 4, ["*", ["get", "lanes"], 12]],
+                  ["+", 2.5, ["*", ["get", "lanes"], 6.4]],
                   22,
-                  ["+", 6, ["*", ["get", "lanes"], 30]],
+                  ["+", 2.5, ["*", ["get", "lanes"], 204.8]],
                 ],
               },
             },
@@ -296,17 +444,24 @@ export default function TrafficMap({
                 "line-color": "#26333e",
                 "line-width": [
                   "interpolate",
-                  ["linear"],
+                  ["exponential", 2],
                   ["zoom"],
                   13,
-                  ["+", 1, ["*", ["get", "lanes"], 2]],
+                  ["+", 0.5, ["*", ["get", "lanes"], 0.4]],
                   17,
-                  ["+", 2, ["*", ["get", "lanes"], 5]],
-                  19,
-                  ["+", 2, ["*", ["get", "lanes"], 12]],
+                  ["+", 0.5, ["*", ["get", "lanes"], 6.4]],
                   22,
-                  ["+", 3, ["*", ["get", "lanes"], 30]],
+                  ["+", 0.5, ["*", ["get", "lanes"], 204.8]],
                 ],
+              },
+            },
+            {
+              id: "pavement",
+              type: "fill",
+              source: "pavement",
+              paint: {
+                "fill-color": "#26333e",
+                "fill-outline-color": "#52616a",
               },
             },
             {
@@ -318,6 +473,17 @@ export default function TrafficMap({
                 "line-color": ["get", "color"],
                 "line-width": ["case", ["get", "selected"], 5, 2.7],
                 "line-opacity": ["case", ["get", "focused"], 0.95, 0.2],
+              },
+            },
+            {
+              id: "connectors",
+              type: "line",
+              source: "connectors",
+              paint: {
+                "line-color": "#8ebbc3",
+                "line-width": 1.2,
+                "line-dasharray": [3, 3],
+                "line-opacity": 0.7,
               },
             },
             {
@@ -475,11 +641,11 @@ export default function TrafficMap({
                   ["linear"],
                   ["zoom"],
                   13,
-                  4,
+                  2.0,
                   17,
-                  6,
+                  4.0,
                   19,
-                  9,
+                  9.0,
                 ],
                 "circle-color": "rgba(0,0,0,0)",
                 "circle-stroke-color": [
@@ -494,7 +660,7 @@ export default function TrafficMap({
                   "#e7ad57",
                   "#7ac7a2",
                 ],
-                "circle-stroke-width": 1.5,
+                "circle-stroke-width": 1.0,
               },
             },
             {
@@ -525,21 +691,22 @@ export default function TrafficMap({
               layout: {
                 "icon-image": ["get", "icon"],
                 "icon-rotate": ["get", "bearing"],
+                "icon-anchor": "top",
                 "icon-rotation-alignment": "map",
                 "icon-allow-overlap": true,
                 "icon-ignore-placement": true,
                 "icon-size": [
                   "interpolate",
-                  ["linear"],
+                  ["exponential", 2],
                   ["zoom"],
                   13,
-                  0.32,
+                  0.08,
                   17,
-                  0.54,
+                  0.48,
                   19,
-                  0.85,
+                  1.92,
                   22,
-                  1.3,
+                  15.36,
                 ],
               },
             },
@@ -579,8 +746,15 @@ export default function TrafficMap({
       });
       observer.observe(container.current);
       m.on("load", () => {
-        for (const [driver, color] of Object.entries(driverColors))
+        for (const [driver, color] of Object.entries(driverColors)) {
           m.addImage("car-" + driver, vehicleImage(color), { pixelRatio: 2 });
+          for (const turn of ["LEFT", "RIGHT"] as const)
+            m.addImage(
+              "car-" + driver + "-" + turn,
+              vehicleImage(color, turn),
+              { pixelRatio: 2 },
+            );
+        }
         m.resize();
         setReady(true);
       });
@@ -675,7 +849,35 @@ export default function TrafficMap({
           }),
         );
       }
-      if (road.length < 32) continue;
+      for (let lane = 0; lane < road.lanes; lane++) {
+        const turn = road.laneTurns?.[lane];
+        if (!turn || turn === "ANY" || shape.total < 18) continue;
+        const o = firstLaneOffset + lane * laneWidth;
+        const f = 1 - Math.min(0.25, 12 / shape.total);
+        const delta = Math.min(0.13, 3 / shape.total);
+        const bend = turn === "LEFT" ? -1.25 : turn === "RIGHT" ? 1.25 : 0;
+        const tip = poseAt(network, shape, f + delta, o + bend).coordinate;
+        arrows.push(
+          feature({
+            type: "LineString",
+            coordinates: [
+              poseAt(network, shape, f - delta, o).coordinate,
+              poseAt(network, shape, f, o).coordinate,
+              tip,
+              poseAt(network, shape, f + delta / 2, o + bend - 0.7).coordinate,
+            ],
+          }),
+          feature({
+            type: "LineString",
+            coordinates: [
+              tip,
+              poseAt(network, shape, f + delta / 2, o + bend + 0.7).coordinate,
+            ],
+          }),
+        );
+      }
+      if (road.length < 32 || road.laneTurns?.some((t) => t !== "ANY"))
+        continue;
       const offset = firstLaneOffset + ((road.lanes - 1) * laneWidth) / 2;
       for (const fraction of road.length > 130 ? [0.3, 0.7] : [0.5]) {
         const delta = Math.min(0.12, 5 / road.length);
@@ -691,6 +893,32 @@ export default function TrafficMap({
         );
       }
     }
+    const junctionPoints = new Map<string, Coordinate[]>();
+    for (const r of Object.values(network.roads)) {
+      const g = geometry.get(r.id)!;
+      for (const [node, f] of [
+        [r.from, 0],
+        [r.to, 1],
+      ] as const) {
+        if (!network.geometry?.radii[node]) continue;
+        const points = junctionPoints.get(node) ?? [
+          point(network, network.junctions[node].x, network.junctions[node].y),
+        ];
+        points.push(
+          poseAt(network, g, f, firstLaneOffset - laneWidth / 2).coordinate,
+          poseAt(network, g, f, firstLaneOffset + (r.lanes - 0.5) * laneWidth)
+            .coordinate,
+        );
+        junctionPoints.set(node, points);
+      }
+    }
+    setFeatures(
+      m,
+      "pavement",
+      [...junctionPoints.values()]
+        .filter((p) => p.length >= 4)
+        .map((p) => feature({ type: "Polygon", coordinates: [hull(p)] })),
+    );
     setFeatures(m, "markings", markings);
     setFeatures(m, "arrows", arrows);
   }, [ready, network, geometry]);
@@ -727,11 +955,15 @@ export default function TrafficMap({
           feature(
             {
               type: "LineString",
-              coordinates: roadLine(
-                network,
-                geometry.get(r.id)!,
-                firstLaneOffset + lane * laneWidth,
-              ),
+              coordinates:
+                network.geometry?.roads[r.id]?.lanes?.[lane]?.shape.map((p) =>
+                  point(network, p.x, p.y),
+                ) ??
+                roadLine(
+                  network,
+                  geometry.get(r.id)!,
+                  firstLaneOffset + lane * laneWidth,
+                ),
             },
             {
               id: r.id,
@@ -740,7 +972,12 @@ export default function TrafficMap({
                 selected?.kind === "road" &&
                 selected.id === r.id &&
                 selected.lane === lane,
-              tooltip: r.id + " · Lane " + (lane + 1),
+              tooltip:
+                r.id +
+                " · Lane " +
+                (lane + 1) +
+                " · " +
+                (r.laneTurns?.[lane] ?? "ANY"),
             },
           ),
         ),
@@ -826,7 +1063,7 @@ export default function TrafficMap({
               (signal
                 ? signal.clearance
                   ? "All-red clearance"
-                  : "Green: " + signal.green
+                  : "Green: " + (signal.stage ?? signal.green)
                 : n.terminal
                   ? "Entry / exit point"
                   : n.control === "STOP"
@@ -844,9 +1081,10 @@ export default function TrafficMap({
     const signals: Feature[] = [];
     for (const road of Object.values(network.roads)) {
       const signal = signalByJunction.get(road.to);
-      if (!signal) continue;
+      const control = network.junctions[road.to]?.control;
+      if (!signal && control !== "STOP" && control !== "YIELD") continue;
       const shape = geometry.get(road.id)!;
-      const fraction = Math.max(0.25, 1 - 8 / road.length);
+      const fraction = 1;
       const nearOffset = firstLaneOffset - laneWidth / 2;
       const farOffset = firstLaneOffset + (road.lanes - 0.5) * laneWidth;
       stopLines.push(
@@ -858,36 +1096,72 @@ export default function TrafficMap({
           ],
         }),
       );
-      const status = signal.clearance
-        ? "clearance"
-        : signal.green === road.id
-          ? "green"
-          : "red";
-      signals.push(
-        feature(
-          {
-            type: "Point",
-            coordinates: poseAt(network, shape, fraction, farOffset + 2.1)
-              .coordinate,
-          },
-          {
-            id: road.to,
-            tooltip:
-              road.id +
-              " · " +
-              (status === "clearance"
-                ? "All-red clearance"
-                : status.toUpperCase() + " signal"),
-            color:
-              status === "green"
-                ? "#71d3b3"
-                : status === "clearance"
-                  ? "#e7ad57"
-                  : "#f45c65",
-          },
-        ),
-      );
+      if (!signal) continue;
+      for (let lane = 0; lane < road.lanes; lane++) {
+        const laneId = road.id + "#" + lane;
+        const status =
+          signal.yellow && signal.yellowLanes?.includes(laneId)
+            ? "yellow"
+            : signal.clearance
+              ? "red"
+              : (
+                    signal.greenLanes
+                      ? signal.greenLanes.includes(laneId)
+                      : signal.green === road.id
+                  )
+                ? "green"
+                : "red";
+        signals.push(
+          feature(
+            {
+              type: "Point",
+              coordinates: poseAt(
+                network,
+                shape,
+                fraction,
+                firstLaneOffset + lane * laneWidth,
+              ).coordinate,
+            },
+            {
+              id: road.to,
+              tooltip:
+                road.id +
+                " · Lane " +
+                (lane + 1) +
+                " · " +
+                (road.laneTurns?.[lane] ?? "ANY") +
+                " · " +
+                (signal.clearance && !signal.yellow
+                  ? "All-red clearance"
+                  : status.toUpperCase() + " signal"),
+              color:
+                status === "green"
+                  ? "#71d3b3"
+                  : status === "yellow"
+                    ? "#e7ad57"
+                    : "#f45c65",
+            },
+          ),
+        );
+      }
     }
+    setFeatures(
+      m,
+      "connectors",
+      layers.paths
+        ? [
+            ...(network.geometry?.connections ?? []),
+            ...snapshot.vehicles.flatMap((v) =>
+              v.crossing ? [v.crossing] : [],
+            ),
+          ].map((c) =>
+            feature({
+              type: "LineString",
+              coordinates: c.shape.map((p) => point(network, p.x, p.y)),
+            }),
+          )
+        : [],
+    );
     setFeatures(m, "stopLines", stopLines);
     setFeatures(m, "signals", signals);
     setFeatures(
@@ -922,7 +1196,19 @@ export default function TrafficMap({
           feature({ type: "LineString", coordinates: roadLines.get(id)! }),
         );
     setFeatures(m, "routeOriginal", routeFeatures(vehicle?.originalRoute));
-    setFeatures(m, "routeCurrent", routeFeatures(vehicle?.route));
+    setFeatures(m, "routeCurrent", [
+      ...routeFeatures(vehicle?.route),
+      ...(vehicle?.crossing
+        ? [
+            feature({
+              type: "LineString",
+              coordinates: vehicle.crossing.shape.map((p) =>
+                point(network, p.x, p.y),
+              ),
+            }),
+          ]
+        : []),
+    ]);
     const byId = new Map(snapshot.vehicles.map((v) => [v.id, v]));
     setFeatures(
       m,
@@ -932,18 +1218,8 @@ export default function TrafficMap({
             const leader =
               v.platoonLeader == null ? undefined : byId.get(v.platoonLeader);
             if (!leader) return [];
-            const first = poseAt(
-              network,
-              geometry.get(v.road)!,
-              v.position / network.roads[v.road].length,
-              firstLaneOffset + v.lane * laneWidth,
-            ).coordinate;
-            const second = poseAt(
-              network,
-              geometry.get(leader.road)!,
-              leader.position / network.roads[leader.road].length,
-              firstLaneOffset + leader.lane * laneWidth,
-            ).coordinate;
+            const first = vehiclePose(network, geometry, v).coordinate;
+            const second = vehiclePose(network, geometry, leader).coordinate;
             return [
               feature({ type: "LineString", coordinates: [first, second] }),
             ];
@@ -995,22 +1271,28 @@ export default function TrafficMap({
     const movements = frame.vehicles
       .filter((v) => !hiddenDrivers.includes(v.driver))
       .map((v) => {
-        const target = poseAt(
-          network,
-          geometry.get(v.road)!,
-          v.position / network.roads[v.road].length,
-          firstLaneOffset + v.lane * laneWidth,
-        );
+        const target = { ...vehiclePose(network, geometry, v), roadId: v.road };
         const start = rendered.current.get(v.id) ?? target;
-        const turn = ((target.bearing - start.bearing + 540) % 360) - 180;
+        const crossingPath =
+          v.crossing ??
+          start.crossingPath ??
+          (start.roadId !== v.road && v.recentCrossing?.outgoing === v.road
+            ? v.recentCrossing
+            : undefined);
         return {
           id: v.id,
           start,
           target,
-          turn,
+          crossingPath,
           properties: {
             id: String(v.id),
-            icon: "car-" + (v.driver in driverColors ? v.driver : "HUMAN"),
+            icon:
+              "car-" +
+              (v.driver in driverColors ? v.driver : "HUMAN") +
+              ((v.intention === "LEFT" || v.intention === "RIGHT") &&
+              (v.crossing || geometry.get(v.road)!.total - v.position < 35)
+                ? "-" + v.intention
+                : ""),
             color: driverColors[v.driver] ?? driverColors.HUMAN,
             stopped: v.speed < 1,
             braking: v.acceleration < -1,
@@ -1023,6 +1305,8 @@ export default function TrafficMap({
               v.id +
               " · " +
               v.driver.toLowerCase() +
+              " · " +
+              (v.intention?.toLowerCase() ?? "moving") +
               " · " +
               Math.round(v.speed * 3.6) +
               " km/h",
@@ -1046,18 +1330,18 @@ export default function TrafficMap({
       if (now - lastPaint >= frameInterval || progress === 1) {
         const positions = new Map<number, RenderedPose>();
         const features = movements.map(
-          ({ id, start, target, turn, properties }) => {
-            const coordinate: Coordinate = [
-              start.coordinate[0] +
-                (target.coordinate[0] - start.coordinate[0]) * progress,
-              start.coordinate[1] +
-                (target.coordinate[1] - start.coordinate[1]) * progress,
-            ];
-            const bearing = start.bearing + turn * progress;
-            positions.set(id, { coordinate, bearing });
+          ({ id, start, target, crossingPath, properties }) => {
+            const onPath = interpolateVehicle(
+              network,
+              start,
+              target,
+              crossingPath,
+              progress,
+            );
+            positions.set(id, onPath);
             return feature(
-              { type: "Point", coordinates: coordinate },
-              { ...properties, bearing },
+              { type: "Point", coordinates: onPath.coordinate },
+              { ...properties, bearing: onPath.bearing },
             );
           },
         );
@@ -1248,7 +1532,7 @@ export default function TrafficMap({
               <LegendItem label="Yield" color="#b7996b" kind="dot" />
               <LegendItem label="Green" color="#71d3b3" kind="dot" />
               <LegendItem label="Red" color="#f45c65" kind="dot" />
-              <LegendItem label="Clearance" color="#e7ad57" kind="dot" />
+              <LegendItem label="Yellow" color="#e7ad57" kind="dot" />
               <LegendItem label="Incident" color="#f45c65" kind="ring" />
               <LegendItem label="Platoon link" color="#77bcff" kind="dash" />
               <LegendItem label="Current route" color="#75d6ff" />

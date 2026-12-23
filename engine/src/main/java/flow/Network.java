@@ -28,6 +28,14 @@ public final class Network {
     }
   }
 
+  public enum Turn {
+    ANY,
+    LEFT,
+    THROUGH,
+    RIGHT,
+    UTURN
+  }
+
   public record ShapePoint(double x, double y) {}
 
   public record Road(
@@ -38,9 +46,10 @@ public final class Network {
       double speed,
       int lanes,
       List<ShapePoint> shape,
-      Integer priority) {
+      Integer priority,
+      List<Turn> laneTurns) {
     public Road(String id, String from, String to, double length, double speed, int lanes) {
-      this(id, from, to, length, speed, lanes, List.of(), 1);
+      this(id, from, to, length, speed, lanes, List.of(), 1, null);
     }
 
     public Road(
@@ -51,7 +60,19 @@ public final class Network {
         double speed,
         int lanes,
         List<ShapePoint> shape) {
-      this(id, from, to, length, speed, lanes, shape, 1);
+      this(id, from, to, length, speed, lanes, shape, 1, null);
+    }
+
+    public Road(
+        String id,
+        String from,
+        String to,
+        double length,
+        double speed,
+        int lanes,
+        List<ShapePoint> shape,
+        Integer priority) {
+      this(id, from, to, length, speed, lanes, shape, priority, null);
     }
 
     public Road {
@@ -66,6 +87,12 @@ public final class Network {
           || speed > 60
           || lanes < 1
           || lanes > 8) throw new IllegalArgumentException("Invalid road");
+      laneTurns =
+          laneTurns == null || laneTurns.isEmpty()
+              ? Collections.nCopies(lanes, Turn.ANY)
+              : List.copyOf(laneTurns);
+      if (laneTurns.size() != lanes)
+        throw new IllegalArgumentException("Lane movement count must match lanes");
       shape = shape == null ? List.of() : List.copyOf(shape);
       if (priority == null || priority == 0) priority = 1;
       if (priority < 1 || priority > 3) throw new IllegalArgumentException("Invalid road priority");
@@ -85,6 +112,7 @@ public final class Network {
   public final Double originLat, originLon;
   public final int weakComponents;
   public final Map<String, Junction> junctions;
+  public final JunctionGeometry geometry;
   public final Map<String, Road> roads;
   public final Map<String, List<Road>> outgoing, incoming;
 
@@ -154,6 +182,7 @@ public final class Network {
       }
     }
     weakComponents = components;
+    geometry = new JunctionGeometry(this);
   }
 
   public static Network grid(int size) {

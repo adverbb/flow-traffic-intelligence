@@ -96,6 +96,16 @@ export interface Road {
   lanes: number;
   shape?: { x: number; y: number }[];
   priority?: number;
+  laneTurns?: Turn[];
+}
+export type Turn = "ANY" | "LEFT" | "THROUGH" | "RIGHT" | "UTURN";
+export interface ConnectorPath {
+  id: string;
+  shape: { x: number; y: number }[];
+  length: number;
+  outgoing: string;
+  outgoingLane: number;
+  position?: number;
 }
 export interface RoadView {
   id: string;
@@ -130,6 +140,24 @@ export interface Network {
   originLat: number | null;
   originLon: number | null;
   weakComponents: number;
+  geometry?: {
+    roads: Record<
+      string,
+      {
+        shape: { x: number; y: number }[];
+        length: number;
+        lanes?: {
+          id: string;
+          index: number;
+          turn: Turn;
+          shape: { x: number; y: number }[];
+          length: number;
+        }[];
+      }
+    >;
+    radii: Record<string, number>;
+    connections: ConnectorPath[];
+  };
 }
 export interface Vehicle {
   id: number;
@@ -151,6 +179,9 @@ export interface Vehicle {
   routeCost?: number;
   expandedNodes?: number;
   routeReason?: string;
+  crossing?: (ConnectorPath & { position: number }) | null;
+  intention?: Turn;
+  recentCrossing?: ConnectorPath | null;
 }
 export interface Signal {
   junction: string;
@@ -160,6 +191,11 @@ export interface Signal {
   phaseRemaining?: number | null;
   candidateScores?: Record<string, number>;
   decision?: string;
+  stage?: string;
+  greenRoads?: string[];
+  greenLanes?: string[];
+  yellow?: boolean;
+  yellowLanes?: string[];
 }
 export interface Incident {
   road: string;
@@ -181,6 +217,8 @@ export interface Performance {
   speedDeficitVehicleHours?: number | null;
   pendingVehicleHours?: number | null;
   peakNetworkQueue?: number | null;
+  meanCrossingTime?: number | null;
+  crossingsCompleted?: number | null;
 }
 export interface Baseline {
   id: string;

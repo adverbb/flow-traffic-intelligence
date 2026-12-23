@@ -168,3 +168,7 @@ License: [MIT](LICENSE). OpenStreetMap extract is separately governed by the ODb
 ## Historical-demand and measurement laboratory
 
 FLOW now includes two historical McBean Parkway × Valencia Boulevard scenarios (April 11, 2017 morning and evening peaks), sourced from a City of Santa Clarita transportation study. The simulator samples reported turning movements and initializes the observed aggregate flow. Junction centerlines use simplified OpenStreetMap geometry; the signal timing and movement-level geometry are modeled. In **Experiments**, explicitly lock the current configuration, change strategy or vehicle behavior, and run matched-seed comparisons. Analytics includes queue exposure, stopped-time, blocked demand, travel reliability, utilization, approach waiting, and CSV/JSON export. See the [measurement definitions, source and limitations](docs/PERFORMANCE_ANALYTICS.md).
+
+## Connected intersection laboratory
+
+FLOW now includes actual time-stepped lane-to-lane crossing trajectories, dedicated turn lanes, modeled protected opposing-left and through/right signal stages, geometric conflict reservations, and an optional connector-path overlay. Three Santa Clarita locations are available, with two historical peak periods each for Valencia Boulevard and Magic Mountain Parkway and hypothetical demand at Newhall Ranch Road. The [90-trial controlled study](docs/INTERSECTION_MOVEMENTS.md) reports strategy-specific improvements and regressions, with raw and summarized result files.

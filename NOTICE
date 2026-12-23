@@ -21,3 +21,8 @@ engine/src/main/java/flow/HistoricalIntersection.java are derived from
 OpenStreetMap and available under ODbL 1.0. The factual 2017 movement counts
 are transcribed from the City of Santa Clarita traffic study linked in
 `docs/PERFORMANCE_ANALYTICS.md`. FLOW software retains its MIT license.
+
+Normalized McBean/Magic Mountain and McBean/Newhall Ranch road observations in
+engine/src/main/java/flow/SantaClaritaIntersections.java are derived from
+OpenStreetMap © contributors and licensed under ODbL 1.0. The additional
+historical movement counts are factual observations from the linked City study.

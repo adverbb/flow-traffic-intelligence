@@ -317,6 +317,11 @@ public class LiveService {
   public synchronized State editRoad(RoadEdit edit) {
     var existing = network.roads.get(edit.road());
     if (existing == null) throw new IllegalArgumentException("Unknown road");
+    if (edit.lanes() != existing.lanes()
+        && existing.laneTurns().stream().anyMatch(turn -> turn != Network.Turn.ANY))
+      throw new IllegalArgumentException(
+          "Dedicated lane layouts require an explicit movement assignment when changing lane"
+              + " count");
     var roads = new ArrayList<>(network.roads.values());
     int index = roads.indexOf(existing);
     roads.set(
@@ -329,7 +334,8 @@ public class LiveService {
             edit.speed(),
             edit.lanes(),
             existing.shape(),
-            existing.priority()));
+            existing.priority(),
+            edit.lanes() == existing.lanes() ? existing.laneTurns() : null));
     var config = simulation.effectiveConfig();
     var incidents = simulation.snapshot().incidents();
     var graph =

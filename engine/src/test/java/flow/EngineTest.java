@@ -6,6 +6,67 @@ import org.junit.jupiter.api.Test;
 
 class EngineTest {
   @Test
+  void dedicatedTurnsFollowContinuousConflictFreeConnectors() {
+    var graph = HistoricalIntersection.mcBeanValencia(true);
+    var sim =
+        new Simulation(
+            graph,
+            new Simulation.Config(
+                42, 7350.0 / 3600, .3, Simulation.Strategy.ADAPTIVE, .1, true, 4));
+    var turns = java.util.EnumSet.noneOf(Network.Turn.class);
+    var previous = new java.util.HashMap<Long, Simulation.CrossingView>();
+    boolean parallel = false, yellow = false, protectedPhase = false;
+    for (int tick = 0; tick < 2400; tick++) {
+      sim.step();
+      sim.assertInvariants();
+      var snapshot = sim.snapshot();
+      int active = 0;
+      for (var signal : snapshot.signals()) {
+        yellow |= signal.yellow();
+        if (signal.stage().contains("protected left") && !signal.clearance()) {
+          protectedPhase = true;
+          for (String lane : signal.greenLanes()) {
+            int split = lane.lastIndexOf('#');
+            assertEquals(
+                Network.Turn.LEFT,
+                graph
+                    .roads
+                    .get(lane.substring(0, split))
+                    .laneTurns()
+                    .get(Integer.parseInt(lane.substring(split + 1))));
+          }
+        }
+      }
+      var now = new java.util.HashMap<Long, Simulation.CrossingView>();
+      for (var v : snapshot.vehicles())
+        if (v.crossing() != null) {
+          active++;
+          turns.add(v.intention());
+          var c = v.crossing();
+          assertEquals(v.intention(), graph.roads.get(v.road()).laneTurns().get(v.lane()));
+          var endpoint = graph.geometry.roads.get(v.road()).lanes().get(v.lane()).shape().getLast();
+          assertEquals(endpoint.x(), c.shape().getFirst().x(), 1e-8);
+          assertEquals(endpoint.y(), c.shape().getFirst().y(), 1e-8);
+          var prior = previous.get(v.id());
+          if (prior != null && prior.id().equals(c.id())) {
+            assertTrue(c.position() >= prior.position());
+            assertTrue(c.position() - prior.position() <= 14 * Simulation.DT + 1e-6);
+          }
+          now.put(v.id(), c);
+        }
+      parallel |= active > 1;
+      previous = now;
+    }
+    assertTrue(
+        turns.containsAll(
+            java.util.EnumSet.of(Network.Turn.LEFT, Network.Turn.THROUGH, Network.Turn.RIGHT)));
+    assertTrue(parallel);
+    assertTrue(yellow);
+    assertTrue(protectedPhase);
+    assertTrue(sim.snapshot().metrics().performance().crossingsCompleted() > 0);
+  }
+
+  @Test
   void historicalDemandAndPerformance() {
     var graph = HistoricalIntersection.mcBeanValencia(false);
     assertEquals(

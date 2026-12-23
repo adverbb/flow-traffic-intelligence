@@ -141,7 +141,18 @@ public final class Simulation {
       boolean yielding,
       double routeCost,
       int expandedNodes,
-      String routeReason) {}
+      String routeReason,
+      CrossingView crossing,
+      Network.Turn intention,
+      CrossingView recentCrossing) {}
+
+  public record CrossingView(
+      String id,
+      List<Network.ShapePoint> shape,
+      double length,
+      double position,
+      String outgoing,
+      int outgoingLane) {}
 
   public record RoadView(
       String id,
@@ -168,7 +179,12 @@ public final class Simulation {
       double phaseAge,
       Double phaseRemaining,
       Map<String, Double> candidateScores,
-      String decision) {}
+      String decision,
+      String stage,
+      List<String> greenRoads,
+      List<String> greenLanes,
+      boolean yellow,
+      List<String> yellowLanes) {}
 
   public record Performance(
       Double meanQueue,
@@ -184,7 +200,9 @@ public final class Simulation {
       Double networkCongestedSeconds,
       Double speedDeficitVehicleHours,
       Double pendingVehicleHours,
-      Integer peakNetworkQueue) {}
+      Integer peakNetworkQueue,
+      Double meanCrossingTime,
+      Long crossingsCompleted) {}
 
   public record Metrics(
       long requested,
@@ -258,6 +276,8 @@ public final class Simulation {
     double mergeRequestTime = -1;
     double routeCost;
     double freeFlow, approachWait;
+    CrossingView recentCrossing;
+    double recentCrossingAt = -100;
     int expandedNodes;
     String routeReason = "Initial shortest path";
 
@@ -274,17 +294,21 @@ public final class Simulation {
     }
   }
 
+  private record Phase(List<Network.Road> roads, Set<Network.Turn> turns, String label) {}
+
   private static final class Signal {
-    int phase;
+    int phase, pendingPhase;
     double age;
-    boolean clearance;
+    boolean clearance, yellow;
+    final List<Phase> phases;
     final double[] red;
     double lastDecision = -10;
     Map<String, Double> scores = Map.of();
     String decision = "Initial phase";
 
-    Signal(int size) {
-      red = new double[size];
+    Signal(List<Phase> phases) {
+      this.phases = List.copyOf(phases);
+      red = new double[phases.size()];
     }
   }
 
@@ -302,7 +326,25 @@ public final class Simulation {
   private final Map<String, List<List<Vehicle>>> lanes = new LinkedHashMap<>();
   private final Map<String, Signal> signals = new LinkedHashMap<>();
   private final Map<String, Incident> incidents = new LinkedHashMap<>();
-  private final Map<String, Double> crossingUntil = new HashMap<>();
+  private final List<Crossing> crossings = new ArrayList<>();
+
+  private static final class Crossing {
+    final Vehicle vehicle;
+    final JunctionGeometry.Connector connector;
+    final double entered;
+    double position;
+
+    Crossing(
+        Vehicle vehicle, JunctionGeometry.Connector connector, double position, double entered) {
+      this.vehicle = vehicle;
+      this.connector = connector;
+      this.position = position;
+      this.entered = entered;
+    }
+  }
+
+  private double crossingTime, roadVehicleSeconds;
+  private long crossingsCompleted;
   private final Map<String, Double> roadDelay = new LinkedHashMap<>();
 
   private static final class RoadStats {
@@ -355,7 +397,7 @@ public final class Simulation {
     this.network = Objects.requireNonNull(network);
     this.config = Objects.requireNonNull(config);
     this.router = new Router(network);
-    totalCapacity = network.roads.values().stream().mapToLong(Network.Road::capacity).sum();
+    totalCapacity = network.roads.values().stream().mapToLong(r -> roadCapacity(r.id())).sum();
     totalMovementCount =
         network.demandMovements.stream().mapToLong(Network.DemandMovement::count).sum();
     policy = config.optimization();
@@ -400,7 +442,7 @@ public final class Simulation {
       if (network.incoming.get(n).size() > 1
           && (control == Network.Control.SIGNAL
               || control == Network.Control.AUTO && neighbors.size() > 2))
-        signals.put(n, new Signal(network.incoming.get(n).size()));
+        signals.put(n, new Signal(phases(n)));
     }
     if (policy.signalMode() == Optimization.SignalMode.COORDINATED) configureOffsets();
   }
@@ -426,16 +468,16 @@ public final class Simulation {
             .mapToDouble(id -> network.junctions.get(id).x())
             .min()
             .orElse(0);
-    double slot = config.fixedGreenSeconds() + 1.5;
+    double slot = config.fixedGreenSeconds() + 4.5;
     for (var e : approaches.entrySet()) {
       var signal = signals.get(e.getKey());
       double offset = (network.junctions.get(e.getKey()).x() - origin) / policy.progressionSpeed();
       double cycle = slot * signal.red.length;
-      double position = ((e.getValue() * slot + 1.5 - offset) % cycle + cycle) % cycle;
+      double position = ((e.getValue() * slot + 4.5 - offset) % cycle + cycle) % cycle;
       signal.phase = (int) (position / slot);
       double within = position % slot;
-      signal.clearance = within < 1.5;
-      signal.age = signal.clearance ? within : within - 1.5;
+      signal.clearance = within < 4.5;
+      signal.age = signal.clearance ? Math.min(within, 1.5) : within - 4.5;
       signal.decision =
           "Eastbound progression offset " + String.format(Locale.ROOT, "%.1f s", offset);
     }
@@ -501,7 +543,7 @@ public final class Simulation {
     if (closed(road.id())) return Double.POSITIVE_INFINITY;
     var incident = incidents.get(road.id());
     double severity = incident == null || !policy.avoidIncidents() ? 0 : incident.severity();
-    double occupancy = (double) count(road.id()) / road.capacity();
+    double occupancy = (double) count(road.id()) / roadCapacity(road.id());
     if (policy.routingMode() == Optimization.RoutingMode.STATIC_DISTANCE)
       return road.length() / minRoadSpeed * (1 + 3 * severity);
     return road.length()
@@ -528,18 +570,61 @@ public final class Simulation {
     return policy.dynamic();
   }
 
+  private double roadLength(String road) {
+    return network.geometry.roadLength(road);
+  }
+
+  private int roadCapacity(String road) {
+    return Math.max(1, (int) (roadLength(road) / 7)) * network.roads.get(road).lanes();
+  }
+
+  private Network.Turn intention(Vehicle v) {
+    return network.geometry.turn(
+        v.road(), v.index + 1 < v.route.size() ? v.route.get(v.index + 1) : null);
+  }
+
+  private boolean laneAllows(String road, int lane, String next) {
+    var permitted = network.roads.get(road).laneTurns().get(lane);
+    return next == null
+        || permitted == Network.Turn.ANY
+        || permitted == network.geometry.turn(road, next);
+  }
+
+  private int preferredLane(Network.Road road, Vehicle v, String next) {
+    int lanes = network.roads.get(next).lanes();
+    var turn = intention(v);
+    if (turn == Network.Turn.RIGHT) return Math.max(0, lanes - (road.lanes() - v.lane));
+    if (turn == Network.Turn.THROUGH) {
+      int first = road.laneTurns().indexOf(Network.Turn.THROUGH);
+      return Math.min(lanes - 1, v.lane - Math.max(0, first));
+    }
+    return Math.min(lanes - 1, v.lane);
+  }
+
+  private boolean targetReserved(String road, int lane) {
+    return crossings.stream()
+        .anyMatch(c -> c.connector.outgoing().equals(road) && c.connector.outgoingLane() == lane);
+  }
+
   private int entryLane(String road) {
+    return entryLane(road, null, -1, Set.of());
+  }
+
+  private int entryLane(String road, String next, int preferred, Set<String> reserved) {
     if (closed(road)) return -1;
     int best = -1;
     double room = -1;
     var ls = lanes.get(road);
     for (int i = 0; i < ls.size(); i++) {
+      if (!laneAllows(road, i, next)
+          || targetReserved(road, i)
+          || reserved.contains(road + "#" + i)) continue;
       var l = ls.get(i);
-      double gap =
-          l.isEmpty() ? network.roads.get(road).length() : l.get(l.size() - 1).position - LENGTH;
-      if (gap >= LENGTH + SAFETY && gap > room) {
+      double gap = l.isEmpty() ? roadLength(road) : l.getLast().position - LENGTH;
+      double score = preferred < 0 ? gap : -Math.abs(i - preferred) * 10000 + gap;
+      if (gap >= LENGTH + SAFETY && (best < 0 || score > room)) {
         best = i;
-        room = gap;
+        room = score;
       }
     }
     return best;
@@ -599,7 +684,7 @@ public final class Simulation {
         continue;
       }
       var roads = path.get().roads();
-      int lane = entryLane(roads.get(0));
+      int lane = entryLane(roads.get(0), roads.size() > 1 ? roads.get(1) : null, -1, Set.of());
       if (lane < 0) {
         if (!closed(roads.get(0))) blockedEntrants.add(d.id());
         pending.addLast(d);
@@ -636,15 +721,138 @@ public final class Simulation {
     return w;
   }
 
+  private List<Phase> phases(String node) {
+    var incoming = network.incoming.get(node);
+    boolean dedicated =
+        incoming.size() == 4
+            && incoming.stream()
+                .allMatch(
+                    r ->
+                        r.laneTurns().contains(Network.Turn.LEFT)
+                            && r.laneTurns().contains(Network.Turn.THROUGH));
+    if (!dedicated)
+      return incoming.stream()
+          .map(r -> new Phase(List.of(r), EnumSet.allOf(Network.Turn.class), r.id()))
+          .toList();
+    var first = incoming.getFirst();
+    var center = network.junctions.get(node);
+    var a = network.junctions.get(first.from());
+    var opposite =
+        incoming.subList(1, 4).stream()
+            .min(
+                Comparator.comparingDouble(
+                    r -> {
+                      var b = network.junctions.get(r.from());
+                      return ((a.x() - center.x()) * (b.x() - center.x())
+                              + (a.y() - center.y()) * (b.y() - center.y()))
+                          / Math.max(1, Math.hypot(b.x() - center.x(), b.y() - center.y()));
+                    }))
+            .orElseThrow();
+    var pair = List.of(first, opposite);
+    var other = incoming.stream().filter(r -> !pair.contains(r)).toList();
+    var phases = new ArrayList<Phase>();
+    for (var group : List.of(pair, other)) {
+      String label = group.get(0).from() + " / " + group.get(1).from();
+      phases.add(new Phase(group, EnumSet.of(Network.Turn.LEFT), label + " protected left"));
+      phases.add(
+          new Phase(
+              group,
+              EnumSet.of(Network.Turn.THROUGH, Network.Turn.RIGHT),
+              label + " through + right"));
+    }
+    return phases;
+  }
+
+  private boolean phaseAllows(Phase phase, Network.Road road, Vehicle v) {
+    return phase.roads().contains(road) && phase.turns().contains(intention(v));
+  }
+
+  private boolean green(Network.Road road, Vehicle v) {
+    var signal = signals.get(road.to());
+    return signal == null
+        || !signal.clearance
+            && !signal.yellow
+            && phaseAllows(signal.phases.get(signal.phase), road, v);
+  }
+
+  private boolean freeConnector(JunctionGeometry.Connector connector, List<Crossing> newCrossings) {
+    return crossings.stream().noneMatch(c -> network.geometry.conflicts(c.connector, connector))
+        && newCrossings.stream().noneMatch(c -> network.geometry.conflicts(c.connector, connector));
+  }
+
+  private double tailClearance(String road, int lane, List<Crossing> additional) {
+    double required = 0;
+    for (var list : List.of(crossings, additional))
+      for (var c : list)
+        if (c.connector.incoming().equals(road) && c.connector.incomingLane() == lane)
+          required = Math.max(required, LENGTH + SAFETY - c.position);
+    return required;
+  }
+
+  private void advanceCrossings(List<Transfer> transfers) {
+    var iterator = crossings.iterator();
+    while (iterator.hasNext()) {
+      var crossing = iterator.next();
+      var v = crossing.vehicle;
+      var c = crossing.connector;
+      double old = v.speed;
+      double next = Math.min(c.speed(), old + v.driver.acceleration * DT);
+      double move = Math.min(c.length() - crossing.position, (old + next) * .5 * DT);
+      crossing.position += move;
+      v.speed = next;
+      v.acceleration = (next - old) / DT;
+      distance += move;
+      vehicleSeconds += DT;
+      speedDeficitSeconds += Math.max(0, DT - move / network.roads.get(c.incoming()).speed());
+      if (v.speed < 1) {
+        v.waiting += DT;
+        delay += DT;
+        maxWait = Math.max(maxWait, v.waiting);
+      }
+      if (v.speed < .5) idleSeconds += DT;
+      if (crossing.position >= c.length() - 1e-7) {
+        iterator.remove();
+        crossingTime += time() + DT - crossing.entered;
+        crossingsCompleted++;
+        v.recentCrossing =
+            new CrossingView(
+                c.id(), c.shape(), c.length(), c.length(), c.outgoing(), c.outgoingLane());
+        v.recentCrossingAt = time() + DT;
+        v.index++;
+        v.lane = c.outgoingLane();
+        v.position = Math.min(LENGTH, roadLength(c.outgoing()));
+        v.speed = Math.min(v.speed, network.roads.get(c.outgoing()).speed());
+        v.approachWait = 0;
+        v.stopSince = -1;
+        v.lastSense = -10;
+        v.mergeRequested = -1;
+        v.mergeRequestedLane = -1;
+        v.yieldUntil = -1;
+        transfers.add(new Transfer(v, c.outgoing(), c.outgoingLane()));
+      }
+    }
+  }
+
   private void signalUpdate() {
-    for (var e : signals.entrySet()) {
-      var signal = e.getValue();
-      var roads = network.incoming.get(e.getKey());
+    for (var entry : signals.entrySet()) {
+      var signal = entry.getValue();
+      var phases = signal.phases;
       signal.age += DT;
-      for (int i = 0; i < roads.size(); i++)
-        signal.red[i] = (!signal.clearance && i == signal.phase) ? 0 : signal.red[i] + DT;
+      for (int i = 0; i < phases.size(); i++)
+        signal.red[i] =
+            !signal.clearance && !signal.yellow && i == signal.phase ? 0 : signal.red[i] + DT;
+      if (signal.yellow) {
+        if (signal.age >= 3) {
+          signal.yellow = false;
+          signal.phase = signal.pendingPhase;
+          signal.clearance = true;
+          signal.age = 0;
+        }
+        continue;
+      }
       if (signal.clearance) {
-        if (signal.age >= 1.5) {
+        if (signal.age >= 1.5
+            && crossings.stream().noneMatch(c -> c.connector.junction().equals(entry.getKey()))) {
           signal.clearance = false;
           signal.age = 0;
         }
@@ -654,51 +862,51 @@ public final class Simulation {
           policy.signalMode() == Optimization.SignalMode.ADAPTIVE
               || policy.signalMode() == Optimization.SignalMode.LEGACY_PRESSURE
               || policy.signalMode() == Optimization.SignalMode.MAX_PRESSURE;
-      if (signal.age < (adaptive ? policy.minGreen() : config.fixedGreenSeconds())) continue;
+      double fixedDuration =
+          phases.get(signal.phase).turns().equals(EnumSet.of(Network.Turn.LEFT))
+              ? Math.max(5, config.fixedGreenSeconds() * .6)
+              : config.fixedGreenSeconds();
+      if (signal.age < (adaptive ? policy.minGreen() : fixedDuration)) continue;
       if (adaptive && time() - signal.lastDecision < policy.decisionInterval()) continue;
       signal.lastDecision = time();
-      int next = (signal.phase + 1) % roads.size();
+      int next = (signal.phase + 1) % phases.size();
       if (adaptive) {
         double best = -Double.MAX_VALUE;
         var scores = new LinkedHashMap<String, Double>();
-        for (int i = 0; i < roads.size(); i++) {
-          var r = roads.get(i);
-          double score =
-              policy.queueWeight() * queue(r.id())
-                  + 0.08 * waiting(r.id())
-                  + 0.2 * count(r.id())
-                  + 0.05 * signal.red[i];
-          if (policy.signalMode() == Optimization.SignalMode.LEGACY_PRESSURE) {
-            double downstream = 0;
-            for (var out : network.outgoing.get(r.to()))
-              downstream += count(out.id()) / (double) out.capacity();
-            score -= downstream * 5;
-          }
-          if (policy.signalMode() == Optimization.SignalMode.MAX_PRESSURE) {
-            int upstreamQueue = 0;
-            double downstreamEquivalent = 0;
-            for (var lane : lanes.get(r.id()))
+        for (int i = 0; i < phases.size(); i++) {
+          var phase = phases.get(i);
+          double score = .05 * signal.red[i];
+          for (var road : phase.roads()) {
+            int waiting = 0, count = 0;
+            double stoppedTime = 0, downstream = 0;
+            for (var lane : lanes.get(road.id()))
               for (var v : lane)
-                if (v.speed < 1) {
-                  upstreamQueue++;
-                  downstreamEquivalent +=
-                      v.index + 1 < v.route.size()
-                          ? queue(v.route.get(v.index + 1))
-                              * r.capacity()
-                              / (double) network.roads.get(v.route.get(v.index + 1)).capacity()
-                          : 0;
+                if (phaseAllows(phase, road, v)) {
+                  count++;
+                  if (v.speed < 1) {
+                    waiting++;
+                    stoppedTime += Math.min(v.waiting, 120);
+                    if (v.index + 1 < v.route.size()) {
+                      var out = network.roads.get(v.route.get(v.index + 1));
+                      downstream +=
+                          queue(out.id())
+                              * roadCapacity(road.id())
+                              / (double) roadCapacity(out.id());
+                    }
+                  }
                 }
-            // Normalize downstream backlog by link capacity and weight it by
-            // the queued turn intentions. Lanes proxy approach saturation flow.
-            double pressure =
-                upstreamQueue - (upstreamQueue > 0 ? downstreamEquivalent / upstreamQueue : 0);
-            score =
-                policy.queueWeight() * r.lanes() * pressure
-                    + .05 * signal.red[i]
-                    + .02 * waiting(r.id());
+            score +=
+                policy.signalMode() == Optimization.SignalMode.MAX_PRESSURE
+                    ? policy.queueWeight()
+                            * road.lanes()
+                            * (waiting - (waiting > 0 ? downstream / waiting : 0))
+                        + .02 * stoppedTime
+                    : policy.queueWeight() * waiting + .08 * stoppedTime + .2 * count;
+            if (policy.signalMode() == Optimization.SignalMode.LEGACY_PRESSURE)
+              score -= downstream * .05;
           }
           if (signal.red[i] >= policy.maxRed()) score += 10000 + signal.red[i];
-          scores.put(r.id(), score);
+          scores.put(phase.label(), score);
           if (i == signal.phase && signal.age >= policy.maxGreen()) continue;
           if (score > best) {
             best = score;
@@ -708,33 +916,19 @@ public final class Simulation {
         signal.scores = Collections.unmodifiableMap(scores);
         signal.decision =
             "Selected "
-                + roads.get(next).id()
+                + phases.get(next).label()
                 + " by "
                 + policy.signalMode().name().toLowerCase(Locale.ROOT)
                 + " score "
-                + String.format(Locale.ROOT, "%.2f", best)
-                + ", queue "
-                + queue(roads.get(next).id());
-      }
+                + String.format(Locale.ROOT, "%.2f", best);
+      } else signal.decision = "Scheduled " + phases.get(next).label();
       if (next != signal.phase) {
-        if (!adaptive) signal.decision = "Scheduled green on " + roads.get(next).id();
-        signal.phase = next;
-        signal.clearance = true;
+        signal.pendingPhase = next;
+        signal.yellow = true;
         signal.age = 0;
-        event(
-            "PHASE",
-            e.getKey(),
-            "All red before green on "
-                + roads.get(next).id()
-                + (adaptive ? " · " + signal.decision : ""));
+        event("PHASE", entry.getKey(), "Yellow, all-red, then " + phases.get(next).label());
       }
     }
-  }
-
-  private boolean green(Network.Road road) {
-    var s = signals.get(road.to());
-    return s == null
-        || !s.clearance && network.incoming.get(road.to()).get(s.phase).id().equals(road.id());
   }
 
   private boolean hasExplicitConflictRule(String junction) {
@@ -756,7 +950,7 @@ public final class Simulation {
         for (var lane : lanes.get(r.id())) {
           if (lane.isEmpty()) continue;
           var v = lane.getFirst();
-          double remaining = r.length() - v.position;
+          double remaining = roadLength(r.id()) - v.position;
           if (node.control() == Network.Control.STOP
               && remaining <= 5
               && v.speed < .5
@@ -789,7 +983,9 @@ public final class Simulation {
     if (blocked && time() - v.lastRoute < 3) return;
     v.lastRoute = time();
     var newPath = route(r.to(), v.demand.to(), dynamic(), v.demand.id());
-    if (newPath.isEmpty()) return;
+    if (newPath.isEmpty()
+        || newPath.get().roads().isEmpty()
+        || !laneAllows(r.id(), v.lane, newPath.get().roads().getFirst())) return;
     double old = 0;
     for (int i = v.index + 1; i < v.route.size(); i++)
       old += weight(network.roads.get(v.route.get(i)), dynamic());
@@ -850,7 +1046,7 @@ public final class Simulation {
     var candidates = new ArrayList<Vehicle>();
     for (var l : ls) candidates.addAll(l);
     for (var v : candidates) {
-      if (time() - v.lastChange < 5 || r.length() - v.position < 18) continue;
+      if (time() - v.lastChange < 5 || roadLength(r.id()) - v.position < 18) continue;
       if (v.mergeRequested >= 0 && time() - v.mergeRequestTime > 6) {
         v.mergeRequested = -1;
         v.mergeRequestedLane = -1;
@@ -862,7 +1058,10 @@ public final class Simulation {
           v.driver.idm(
               v.speed, r.speed(), gap(v, lead, 1e6), lead == null ? r.speed() : lead.speed);
       for (int target = 0; target < ls.size(); target++) {
-        if (Math.abs(target - v.lane) != 1) continue;
+        if (Math.abs(target - v.lane) != 1
+            || !laneAllows(
+                r.id(), target, v.index + 1 < v.route.size() ? v.route.get(v.index + 1) : null)
+            || targetReserved(r.id(), target) && v.position < 2 * LENGTH + SAFETY) continue;
         if (v.mergeRequested >= 0 && target != v.mergeRequestedLane) continue;
         var dest = ls.get(target);
         int j = 0;
@@ -929,7 +1128,7 @@ public final class Simulation {
     for (var r : network.roads.values()) changeLanes(r);
     var candidates = crossingCandidates();
     var transfers = new ArrayList<Transfer>();
-    var used = new HashSet<String>();
+    var newCrossings = new ArrayList<Crossing>();
     var reserved = new HashSet<String>();
     for (var r : network.roads.values()) {
       var ls = lanes.get(r.id());
@@ -937,6 +1136,7 @@ public final class Simulation {
       double limit =
           r.speed() * (incident == null ? 1 : Math.max(0.15, 1 - 0.75 * incident.severity()));
       var stats = roadStats.get(r.id());
+      double roadEnd = roadLength(r.id());
       if (queue(r.id()) > 0) {
         congestion += DT;
         stats.congestedSeconds += DT;
@@ -950,15 +1150,24 @@ public final class Simulation {
           reroute(v, r);
           boolean finish = v.index == v.route.size() - 1;
           String next = finish ? null : v.route.get(v.index + 1);
-          int target = finish ? -1 : entryLane(next);
+          String following = v.index + 2 < v.route.size() ? v.route.get(v.index + 2) : null;
+          int preferred = finish ? -1 : preferredLane(r, v, next);
+          int target =
+              finish || front != null ? -1 : entryLane(next, following, preferred, reserved);
+          JunctionGeometry.Connector connector =
+              target >= 0 ? network.geometry.connector(r.id(), v.lane, next, target) : null;
+          double tail = tailClearance(r.id(), v.lane, newCrossings);
           boolean permit =
-              green(r)
-                  && (!hasExplicitConflictRule(r.to())
-                      || Objects.equals(candidates.get(r.to()), v.demand.id()))
-                  && time() >= crossingUntil.getOrDefault(r.to(), 0.0)
-                  && !used.contains(r.to())
-                  && (finish || target >= 0 && !reserved.contains(next + "#" + target));
-          double boundary = permit ? r.length() + 100 : r.length();
+              front == null
+                  && (finish && tail <= 0
+                      || !finish
+                          && green(r, v)
+                          && laneAllows(r.id(), v.lane, next)
+                          && (!hasExplicitConflictRule(r.to())
+                              || Objects.equals(candidates.get(r.to()), v.demand.id()))
+                          && connector != null
+                          && freeConnector(connector, newCrossings));
+          double boundary = permit ? roadEnd + 100 : roadEnd - tail;
           double separation = gap(v, front, boundary);
           double leadSpeed = front == null ? (permit ? limit : 0) : front.speed;
           double reaction =
@@ -1012,18 +1221,18 @@ public final class Simulation {
           }
           if (time() < v.yieldUntil && v.speed > 1) a = Math.min(a, -1.5);
           double oldSpeed = v.speed;
-          double proposed = Math.min(limit, Math.max(0, v.speed + a * DT));
-          double downstreamRoom = 0;
-          if (permit && !finish && front == null) {
-            var dest = lanes.get(next).get(target);
-            downstreamRoom =
-                dest.isEmpty()
-                    ? network.roads.get(next).length()
-                    : dest.get(dest.size() - 1).position - LENGTH - SAFETY;
-          }
+          double approachLimit =
+              connector != null && roadEnd - v.position < 25
+                  ? Math.min(
+                      limit,
+                      Math.sqrt(
+                          connector.speed() * connector.speed()
+                              + 2 * 2.5 * Math.max(0, roadEnd - v.position)))
+                  : limit;
+          double proposed = Math.min(approachLimit, Math.max(0, v.speed + a * DT));
           double ceiling =
               front == null
-                  ? (permit ? r.length() + Math.max(0, downstreamRoom) : r.length() - 0.1)
+                  ? (permit ? roadEnd + (finish ? 0 : connector.length()) : roadEnd - 0.1 - tail)
                   : front.position - LENGTH - SAFETY;
           double move =
               Math.max(0, Math.min((v.speed + proposed) * 0.5 * DT, ceiling - v.position));
@@ -1032,6 +1241,7 @@ public final class Simulation {
           v.acceleration = (v.speed - oldSpeed) / DT;
           distance += move;
           vehicleSeconds += DT;
+          roadVehicleSeconds += DT;
           speedDeficitSeconds += Math.max(0, DT - move / r.speed());
           if (v.speed < 1) {
             v.waiting += DT;
@@ -1047,9 +1257,7 @@ public final class Simulation {
             brakes++;
             stats.brakingEvents++;
           }
-          if (permit && v.position >= r.length() - 1e-7 && (front == null)) {
-            used.add(r.to());
-            crossingUntil.put(r.to(), time() + 1.0);
+          if (permit && v.position >= roadEnd - 1e-7 && (front == null)) {
             iterator.remove();
             stats.exits++;
             if (finish) {
@@ -1061,20 +1269,16 @@ public final class Simulation {
               g[1]++;
             } else {
               reserved.add(next + "#" + target);
-              // Residual movement is carried across the boundary. Rear occupancy remains
-              // conservatively
-              // represented by one intersection crossing per tick and the downstream entry gap.
-              double residual = Math.max(0, v.position - r.length());
-              transfers.add(new Transfer(v, next, target));
-              v.index++;
-              v.approachWait = 0;
-              v.lane = target;
-              v.position = residual;
-              v.speed = Math.min(v.speed, network.roads.get(next).speed());
-              v.stopSince = -1;
-              v.mergeRequested = -1;
-              v.mergeRequestedLane = -1;
-              v.yieldUntil = -1;
+              double residual = Math.max(0, v.position - roadEnd);
+              v.position = roadEnd;
+              v.speed = Math.min(v.speed, connector.speed());
+              v.platoonLeader = -1;
+              newCrossings.add(
+                  new Crossing(
+                      v,
+                      connector,
+                      residual,
+                      time() + DT - Math.min(DT, residual / Math.max(1, v.speed))));
             }
           } else {
             platoonDepth =
@@ -1084,6 +1288,8 @@ public final class Simulation {
         }
       }
     }
+    advanceCrossings(transfers);
+    crossings.addAll(newCrossings);
     for (var transfer : transfers) {
       lanes.get(transfer.road()).get(transfer.lane()).add(transfer.vehicle());
       roadStats.get(transfer.road()).entries++;
@@ -1117,8 +1323,10 @@ public final class Simulation {
         for (var v : lane) {
           if (!ids.add(v.demand.id())
               || !v.road().equals(r.id())
+              || !laneAllows(
+                  r.id(), v.lane, v.index + 1 < v.route.size() ? v.route.get(v.index + 1) : null)
               || v.position < 0
-              || v.position > r.length() + 1e-6
+              || v.position > roadLength(r.id()) + 1e-6
               || v.speed < 0
               || v.speed > r.speed() + 1e-6
               || !Double.isFinite(v.position)
@@ -1138,6 +1346,17 @@ public final class Simulation {
           active++;
         }
       }
+    for (int i = 0; i < crossings.size(); i++) {
+      var c = crossings.get(i);
+      if (!ids.add(c.vehicle.demand.id())
+          || c.position < 0
+          || c.position > c.connector.length() + 1e-6)
+        throw new IllegalStateException("Crossing invariant");
+      for (int j = 0; j < i; j++)
+        if (network.geometry.conflicts(c.connector, crossings.get(j).connector))
+          throw new IllegalStateException("Conflicting active connectors");
+      active++;
+    }
     if (requested != entered + pending.size() || entered != active + completed.size())
       throw new IllegalStateException("Conservation");
     for (var r : network.roads.values()) {
@@ -1171,10 +1390,10 @@ public final class Simulation {
           if (v.speed < 1) {
             if (gapAhead != null && gapAhead <= v.driver.gap + 3)
               stopReason = "Following a queued vehicle";
-            else if (r.length() - v.position < 10) {
+            else if (roadLength(r.id()) - v.position < 10) {
               if (v.index + 1 < v.route.size() && closed(v.route.get(v.index + 1)))
                 stopReason = "Downstream road closed";
-              else if (!green(r)) stopReason = "Red signal or all-red interval";
+              else if (!green(r, v)) stopReason = "Red signal or all-red interval";
               else if (hasExplicitConflictRule(r.to()))
                 stopReason = "Waiting for intersection right-of-way";
               else if (v.index + 1 < v.route.size() && entryLane(v.route.get(v.index + 1)) < 0)
@@ -1202,7 +1421,10 @@ public final class Simulation {
                   time() < v.yieldUntil,
                   v.routeCost,
                   v.expandedNodes,
-                  v.routeReason));
+                  v.routeReason,
+                  null,
+                  intention(v),
+                  time() - v.recentCrossingAt <= 3 ? v.recentCrossing : null));
           speed += v.speed;
           count++;
           front = v;
@@ -1215,11 +1437,11 @@ public final class Simulation {
               r.id(),
               count,
               queue(r.id()),
-              (double) count / r.capacity(),
+              (double) count / roadCapacity(r.id()),
               count == 0 ? r.speed() : speed / count,
               closed(r.id()),
               incident == null ? 0 : incident.severity(),
-              r.capacity(),
+              roadCapacity(r.id()),
               stats.entries,
               stats.exits,
               time() > 0 ? stats.entries * 3600 / time() : 0,
@@ -1229,22 +1451,93 @@ public final class Simulation {
               stats.maxQueue,
               closed(r.id()) ? null : Double.valueOf(weight(r, dynamic()))));
     }
+    for (var crossing : crossings) {
+      var v = crossing.vehicle;
+      var c = crossing.connector;
+      views.add(
+          new VehicleView(
+              v.demand.id(),
+              v.road(),
+              v.lane,
+              v.position,
+              v.speed,
+              v.acceleration,
+              v.demand.to(),
+              v.driver.name(),
+              v.waiting,
+              List.copyOf(v.route.subList(v.index, v.route.size())),
+              v.originalRoute,
+              null,
+              "CROSSING",
+              "",
+              null,
+              false,
+              v.routeCost,
+              v.expandedNodes,
+              v.routeReason,
+              new CrossingView(
+                  c.id(), c.shape(), c.length(), crossing.position, c.outgoing(), c.outgoingLane()),
+              c.turn(),
+              null));
+    }
     for (var e : signals.entrySet()) {
       var s = e.getValue();
       Double remaining = null;
-      if (s.clearance) remaining = Math.max(0, 1.5 - s.age);
+      if (s.yellow) remaining = Math.max(0, 3 - s.age);
+      else if (s.clearance) remaining = Math.max(0, 1.5 - s.age);
       else if (policy.signalMode() == Optimization.SignalMode.FIXED
           || policy.signalMode() == Optimization.SignalMode.COORDINATED)
-        remaining = Math.max(0, config.fixedGreenSeconds() - s.age);
+        remaining =
+            Math.max(
+                0,
+                (s.phases.get(s.phase).turns().equals(EnumSet.of(Network.Turn.LEFT))
+                        ? Math.max(5, config.fixedGreenSeconds() * .6)
+                        : config.fixedGreenSeconds())
+                    - s.age);
       phases.add(
           new SignalView(
               e.getKey(),
-              network.incoming.get(e.getKey()).get(s.phase).id(),
-              s.clearance,
+              s.phases.get(s.phase).roads().getFirst().id(),
+              s.clearance || s.yellow,
               s.age,
               remaining,
               s.scores,
-              s.decision));
+              s.decision,
+              s.phases.get(s.phase).label(),
+              s.clearance || s.yellow
+                  ? List.of()
+                  : s.phases.get(s.phase).roads().stream().map(Network.Road::id).toList(),
+              s.clearance || s.yellow
+                  ? List.of()
+                  : s.phases.get(s.phase).roads().stream()
+                      .flatMap(
+                          r ->
+                              java.util.stream.IntStream.range(0, r.lanes())
+                                  .filter(
+                                      i ->
+                                          r.laneTurns().get(i) == Network.Turn.ANY
+                                              || s.phases
+                                                  .get(s.phase)
+                                                  .turns()
+                                                  .contains(r.laneTurns().get(i)))
+                                  .mapToObj(i -> r.id() + "#" + i))
+                      .toList(),
+              s.yellow,
+              s.yellow
+                  ? s.phases.get(s.phase).roads().stream()
+                      .flatMap(
+                          r ->
+                              java.util.stream.IntStream.range(0, r.lanes())
+                                  .filter(
+                                      i ->
+                                          r.laneTurns().get(i) == Network.Turn.ANY
+                                              || s.phases
+                                                  .get(s.phase)
+                                                  .turns()
+                                                  .contains(r.laneTurns().get(i)))
+                                  .mapToObj(i -> r.id() + "#" + i))
+                      .toList()
+                  : List.of()));
     }
     var sorted = new ArrayList<>(completed);
     Collections.sort(sorted);
@@ -1300,7 +1593,7 @@ public final class Simulation {
                 idleSeconds / 3600,
                 tick == 0 || totalCapacity == 0
                     ? null
-                    : 100 * vehicleSeconds / time() / totalCapacity,
+                    : 100 * roadVehicleSeconds / time() / totalCapacity,
                 (long) blockedEntrants.size(),
                 completed.size() < 2
                     ? null
@@ -1312,7 +1605,9 @@ public final class Simulation {
                 networkCongestedSeconds,
                 speedDeficitSeconds / 3600,
                 pendingSeconds / 3600,
-                peakNetworkQueue));
+                peakNetworkQueue,
+                crossingsCompleted == 0 ? null : crossingTime / crossingsCompleted,
+                crossingsCompleted));
     return new Snapshot(
         tick,
         time(),

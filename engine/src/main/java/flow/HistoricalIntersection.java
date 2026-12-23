@@ -37,6 +37,14 @@ public final class HistoricalIntersection {
               CENTER),
           List.of(midpoint(34.4130758, -118.5582592, 34.4132384, -118.5585845), CENTER));
 
+  static List<Network.Turn> turnLanes(int[] groups) {
+    var result = new ArrayList<Network.Turn>();
+    for (int i = 0; i < groups.length; i++)
+      for (int j = 0; j < groups[i]; j++)
+        result.add(List.of(Network.Turn.LEFT, Network.Turn.THROUGH, Network.Turn.RIGHT).get(i));
+    return List.copyOf(result);
+  }
+
   private HistoricalIntersection() {}
 
   private static Network.ShapePoint midpoint(double lat1, double lon1, double lat2, double lon2) {
@@ -51,7 +59,7 @@ public final class HistoricalIntersection {
     var movements = new ArrayList<Network.DemandMovement>();
     String center = "McBean / Valencia";
     nodes.add(new Network.Junction(center, 0, 0, Network.Control.SIGNAL, false, 1));
-    int[] inbound = {7, 7, 6, 6};
+    int[][] laneGroups = {{2, 3, 2}, {2, 3, 2}, {2, 3, 1}, {2, 3, 1}};
     int[] outbound = {3, 3, 4, 3};
     double[] speedMph = {45, 45, 50, 45};
     int[][] counts = evening ? PM : AM;
@@ -75,8 +83,10 @@ public final class HistoricalIntersection {
               center,
               length,
               speedMph[i] * 0.44704,
-              inbound[i],
-              geometry));
+              Arrays.stream(laneGroups[i]).sum(),
+              geometry,
+              1,
+              turnLanes(laneGroups[i])));
       roads.add(
           new Network.Road(
               center + " > " + terminal,

@@ -200,7 +200,7 @@ export default function ScenarioLibrary({
             </span>
             <h3>{selected.name}</h3>
             <p className="panel-note">{selected.description}</p>
-            {selected.id.startsWith("mcbean-valencia-") && (
+            {!!selected.network?.demandMovements?.length && (
               <div className="result-info">
                 <b>Historical measured traffic</b>
                 <div className="table-scroll">
@@ -225,19 +225,33 @@ export default function ScenarioLibrary({
                 </div>
                 <p>
                   Directional left, through and right movements are weighted by
-                  the published peak-hour counts. Dedicated turn pockets,
-                  precise movement geometry, current signal timing and
-                  pedestrian behavior remain modeled or unavailable.
+                  the published peak-hour counts. Observed lane-group counts
+                  determine permitted turns. Pocket lengths, precise connector
+                  geometry, current signal timing and pedestrian behavior remain
+                  modeled or unavailable.
                 </p>
                 <a
-                  href="https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=67"
+                  href={`https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=${selected.id.includes("magic") ? 70 : 67}`}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  City traffic study · pp. 67–68
+                  City traffic study ·{" "}
+                  {selected.id.includes("magic") ? "pp. 70–71" : "pp. 67–68"}
                 </a>
               </div>
             )}
+            {selected.category === "Santa Clarita" &&
+              selected.network?.originLat != null && (
+                <p className="panel-note">
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${selected.network.originLat}&mlon=${selected.network.originLon}#map=17/${selected.network.originLat}/${selected.network.originLon}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View mapped intersection · OpenStreetMap
+                  </a>
+                </p>
+              )}
             <dl className="details">
               <dt>Phenomenon</dt>
               <dd>{selected.phenomenon}</dd>

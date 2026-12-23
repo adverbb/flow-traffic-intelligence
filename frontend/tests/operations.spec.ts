@@ -154,7 +154,9 @@ test("locks historical demand and compares a modified strategy", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
   await page.getByRole("button", { name: "Scenarios", exact: true }).click();
-  await page.getByRole("button", { name: /McBean Parkway.*AM/ }).click();
+  await page
+    .getByRole("button", { name: /McBean Parkway.*Valencia Boulevard.*AM/ })
+    .click();
   await expect(page.getByText("Historical measured traffic")).toBeVisible();
   await page.getByRole("button", { name: "Load scenario" }).click();
   await page.getByRole("heading", { name: "Network operations" }).waitFor();
@@ -165,6 +167,46 @@ test("locks historical demand and compares a modified strategy", async ({
       .locator(".traffic-terminal-label")
       .getByText("McBean North", { exact: true }),
   ).toBeVisible();
+  await page.getByLabel("Paths", { exact: true }).check();
+  await page
+    .getByRole("combobox", { name: "Playback speed" })
+    .selectOption("8");
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect
+    .poll(
+      async () => {
+        const s = await (await page.request.get("/api/state")).json();
+        return s.snapshot.vehicles.some(
+          (v: { crossing?: unknown }) => v.crossing != null,
+        );
+      },
+      { timeout: 18000 },
+    )
+    .toBe(true);
+  await page.getByRole("button", { name: "Pause simulation" }).click();
+  await expect
+    .poll(
+      async () => (await (await page.request.get("/api/state")).json()).running,
+    )
+    .toBe(false);
+  const pausedTick = (await (await page.request.get("/api/state")).json())
+    .snapshot.tick;
+  await page.waitForTimeout(300);
+  expect(
+    (await (await page.request.get("/api/state")).json()).snapshot.tick,
+  ).toBe(pausedTick);
+  await page
+    .getByRole("combobox", { name: "Playback speed" })
+    .selectOption("0.5");
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get("/api/state")).json()).snapshot.tick,
+      { timeout: 5000 },
+    )
+    .toBeGreaterThan(pausedTick);
+  await page.getByRole("button", { name: "Pause simulation" }).click();
   await page.getByRole("button", { name: "Experiments", exact: true }).click();
   await page
     .getByRole("button", {

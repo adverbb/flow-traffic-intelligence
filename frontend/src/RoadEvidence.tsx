@@ -71,15 +71,20 @@ export default function RoadEvidence({
     );
   if (signal && signal.clearance)
     observations.push(
-      "The downstream intersection is in its all-red clearance phase.",
+      signal.yellow
+        ? "The downstream intersection is changing signals through a yellow interval."
+        : "The downstream intersection is in its all-red clearance phase.",
     );
-  else if (signal && signal.green !== road.id)
+  else if (signal && !(signal.greenRoads ?? [signal.green]).includes(road.id))
     observations.push(
       "The downstream signal currently serves a different approach.",
     );
   const inference = blocked.length
     ? "Downstream links with high occupancy or closures may be restricting discharge."
-    : view.queue > 0 && signal && (signal.clearance || signal.green !== road.id)
+    : view.queue > 0 &&
+        signal &&
+        (signal.clearance ||
+          !(signal.greenRoads ?? [signal.green]).includes(road.id))
       ? "The current red interval may be contributing to the queue."
       : view.brakingEvents > 0 && view.queue > 0
         ? "Repeated observed braking may contribute to stop-and-go flow."
