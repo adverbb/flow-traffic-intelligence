@@ -1,0 +1,17 @@
+Third-party data
+
+examples/santa-clarita.osm contains OpenStreetMap data © OpenStreetMap contributors.
+It is available under the Open Database License (ODbL) 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+This data extract is separately licensed and is not included in the MIT
+license grant for FLOW software. The extract retains drivable road coordinates,
+references and relevant transportation tags. Attribution is provided in
+the user interface when geographic networks are rendered.
+
+Third-party code
+
+Spring Boot, MapLibre GL JS, React, Lucide, PostgreSQL JDBC, JUnit, JMH,
+Playwright, TypeScript, Vite and their dependencies are distributed under
+their individual open-source licenses.

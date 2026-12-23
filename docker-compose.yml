@@ -1,0 +1,40 @@
+services:
+  database:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: flow
+      POSTGRES_USER: flow
+      POSTGRES_PASSWORD: ${FLOW_DB_PASSWORD:?Set FLOW_DB_PASSWORD in .env}
+    volumes:
+      - flow-db:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flow -d flow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      FLOW_BIND_ADDRESS: 0.0.0.0
+      FLOW_DB_URL: jdbc:postgresql://database:5432/flow
+      FLOW_DB_USER: flow
+      FLOW_DB_PASSWORD: ${FLOW_DB_PASSWORD:?Set FLOW_DB_PASSWORD in .env}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70"
+    depends_on:
+      database:
+        condition: service_healthy
+    mem_limit: 1g
+    cpus: 2
+  web:
+    build:
+      context: frontend
+    ports:
+      - "8088:80"
+    depends_on:
+      - api
+    mem_limit: 256m
+volumes:
+  flow-db:

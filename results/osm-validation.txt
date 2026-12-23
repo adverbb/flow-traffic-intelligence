@@ -1,0 +1,1 @@
+junctions=132 roads=323 weak_components=4 requested=300 exited=45 active=189 pending=66

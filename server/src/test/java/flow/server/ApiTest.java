@@ -1,0 +1,124 @@
+package flow.server;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import flow.Simulation;
+import java.net.URI;
+import java.net.http.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ApiTest {
+  @LocalServerPort int port;
+  @Autowired ObjectMapper mapper;
+  private final HttpClient client = HttpClient.newHttpClient();
+
+  private HttpResponse<String> get(String path) throws Exception {
+    return client.send(
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build(),
+        HttpResponse.BodyHandlers.ofString());
+  }
+
+  private HttpResponse<String> post(String path, Object body) throws Exception {
+    return client.send(
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .header("Content-Type", "application/json")
+            .POST(
+                HttpRequest.BodyPublishers.ofString(
+                    body == null ? "" : mapper.writeValueAsString(body)))
+            .build(),
+        HttpResponse.BodyHandlers.ofString());
+  }
+
+  @Test
+  void stateResetStepAndIncident() throws Exception {
+    var response = get("/api/state");
+    assertEquals(200, response.statusCode());
+    assertTrue(response.body().contains("junctions"));
+    var config = new Simulation.Config(7, 1, 0, Simulation.Strategy.FIXED, .1, true, 4);
+    response = post("/api/reset", new LiveService.RunRequest(config, 3));
+    assertEquals(200, response.statusCode());
+    response = post("/api/step", null);
+    assertEquals(200, response.statusCode());
+    assertTrue(response.body().contains("\"tick\":1"));
+    response = post("/api/incidents", new Simulation.Incident("0-0>1-0", 1, true));
+    assertEquals(200, response.statusCode());
+    assertTrue(response.body().contains("\"closed\":true"));
+    assertEquals(400, post("/api/reset", new LiveService.RunRequest(config, 50)).statusCode());
+    var scenario = get("/api/scenario");
+    assertEquals(200, scenario.statusCode());
+    assertEquals(200, post("/api/scenario", mapper.readTree(scenario.body())).statusCode());
+  }
+
+  @Test
+  void socketPublishesAndReconnects() throws Exception {
+    for (int attempt = 0; attempt < 2; attempt++) {
+      var message = new java.util.concurrent.CompletableFuture<String>();
+      var listener =
+          new WebSocket.Listener() {
+            private final StringBuilder buffer = new StringBuilder();
+
+            @Override
+            public void onOpen(WebSocket socket) {
+              socket.request(1);
+            }
+
+            @Override
+            public java.util.concurrent.CompletionStage<?> onText(
+                WebSocket socket, CharSequence data, boolean last) {
+              buffer.append(data);
+              if (last) message.complete(buffer.toString());
+              socket.request(1);
+              return java.util.concurrent.CompletableFuture.completedFuture(null);
+            }
+          };
+      var socket =
+          client
+              .newWebSocketBuilder()
+              .buildAsync(URI.create("ws://localhost:" + port + "/ws"), listener)
+              .get(5, java.util.concurrent.TimeUnit.SECONDS);
+      String frame = message.get(5, java.util.concurrent.TimeUnit.SECONDS);
+      assertTrue(frame.contains("generation"));
+      assertTrue(frame.contains("snapshot"));
+      socket
+          .sendClose(WebSocket.NORMAL_CLOSURE, "test")
+          .get(5, java.util.concurrent.TimeUnit.SECONDS);
+    }
+  }
+
+  @Test
+  void experimentsAndParameterizedEndpoints() throws Exception {
+    var config = new Simulation.Config(8, 1, 0, Simulation.Strategy.FIXED, .1, true, 4);
+    assertEquals(200, post("/api/reset", new LiveService.RunRequest(config, 3)).statusCode());
+    assertEquals(
+        200, post("/api/incidents", new Simulation.Incident("0-0>1-0", .8, true)).statusCode());
+    var delete =
+        client.send(
+            HttpRequest.newBuilder(
+                    URI.create("http://localhost:" + port + "/api/incidents?road=0-0%3E1-0"))
+                .DELETE()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, delete.statusCode());
+    assertEquals(200, post("/api/infrastructure?road=0-0%3E1-0", null).statusCode());
+    var launched = post("/api/experiments", new LiveService.ExperimentRequest(40, 1, 42, 1, .6));
+    assertEquals(200, launched.statusCode());
+    String id = mapper.readTree(launched.body()).get("id").asText();
+    for (int i = 0; i < 50; i++) {
+      var response = get("/api/experiments/" + id);
+      assertEquals(200, response.statusCode());
+      var job = mapper.readTree(response.body());
+      if (job.get("status").asText().equals("complete")) {
+        assertEquals(5, job.get("trials").size());
+        return;
+      }
+      assertFalse(job.get("status").asText().equals("failed"), response.body());
+      Thread.sleep(100);
+    }
+    fail("Experiment did not complete");
+  }
+}

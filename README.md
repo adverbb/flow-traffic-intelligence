@@ -1,0 +1,152 @@
+# FLOW — Intelligent traffic coordination and optimization
+
+A research-oriented microscopic urban traffic simulator and operational intelligence workspace. The Java engine advances individual vehicles on a directed road network and produces the same measurements used by the React interface. It runs without a database or browser.
+
+**Research question:** How much congestion can intelligent routing, signals, and vehicle cooperation eliminate before roads need to expand?
+
+On the included 4 × 4 synthetic grid, three 600-second trials per strategy at 1.5 vehicles/s produced the following results. Each trial generated 900 requests. These are model observations, with different autonomous adoption between baseline and intervention scenarios.
+
+| Strategy | Mean completed-trip time (s) | Sample SD (s) | Trips completed | Mean stopped delay (s) |
+|---|---:|---:|---:|---:|
+| Fixed-time, human | 128.30 | 3.55 | 577.67 | 85.44 |
+| Adaptive signals | 106.40 | 3.77 | 629.00 | 61.38 |
+| Dynamic routing | 113.22 | 6.33 | 694.00 | 56.73 |
+| Cooperative vehicles | 119.54 | 3.24 | 629.33 | 71.51 |
+| Pressure-inspired combined control | 89.78 | 3.98 | 740.33 | 33.48 |
+
+See [technical report](docs/TECHNICAL_REPORT.md) for the protocol, limitations and raw results.
+
+## Application preview
+
+![Network operations showing simulated vehicles, congestion overlay and a road inspector](docs/screenshots/operations.png)
+
+[Scenario laboratory](docs/screenshots/experiments.png) · [Shockwave analytics](docs/screenshots/analytics.png) · [Santa Clarita OSM geometry](docs/screenshots/osm-operations.png)
+
+## Start locally
+
+Stack: Java 21, Spring Boot 4.2.1, React 19, TypeScript, Vite, MapLibre GL JS, optional PostgreSQL/PostGIS and WebSockets. Requirements: Java 21 or newer, Maven 3.9+, Node 22+ and pnpm 11. On Windows, the supplied launcher can fetch Maven into the project's ignored local tool directory if needed.
+
+```powershell
+# Windows; run from the project directory
+.\start-local.ps1
+```
+
+Open http://localhost:8080. The launcher uses the built server and frontend if present. Use `-Build` to rebuild after editing source. Stop the server with Ctrl+C.
+
+For development in two terminals, from the project root:
+
+```sh
+mvn -B verify
+java -jar server/target/server-1.0.0.jar
+```
+
+```sh
+cd frontend
+pnpm install --frozen-lockfile
+pnpm run dev
+```
+
+Open http://localhost:5173. Vite proxies HTTP and WebSocket traffic to the Spring API.
+
+### Containers
+
+Copy `.env.example` to `.env` and set a unique password, then run:
+
+```sh
+docker compose up --build
+```
+
+Open http://localhost:8088. Compose defines Nginx, the Spring service and PostgreSQL/PostGIS. The default standalone configuration writes completed experiment records to `data/experiments` locally. The database configuration uses a private database network and a GiST index on imported network bounds. Production deployment needs a TLS-enabled reverse proxy and a decision about isolating shared simulation workspaces.
+
+Docker/PostGIS were unavailable in the development environment. The Compose deployment has source configuration and migrations but requires runtime validation on a Docker host.
+
+## Explore
+
+- **Operations** — start, pause, single-step, change playback speed, toggle layers, inspect roads/vehicles/junctions, and add or clear incidents. Road inspector supports a lane-expansion variant.
+- **Experiments** — choose a seeded scenario, AV adoption, communications, fixed signal timing, scheduled demand peaks and disruptions. Run five-strategy comparisons and the ring-road disturbance lab.
+- **Analytics** — trial means, sample variability, completed and pending trips, travel-time distributions, driver-group metrics, space-time diagrams and CSV/JSON export.
+- **Diagnostics** — tick compute time, JVM heap estimate, route timing, communication events, connectivity and conservation.
+- Use **Import OSM XML** to load [the Santa Clarita sample](examples/santa-clarita.osm). Geometry is derived from OpenStreetMap. Vehicle demand and signal schedules are synthetic. Save/load scenario JSON to reproduce the initial configuration and incidents.
+
+## Source architecture
+
+```mermaid
+flowchart LR
+  U[React / MapLibre] <-->|REST and WebSocket| S[Spring Boot service]
+  S --> E[Simulation engine]
+  E --> G[Directed network and routing]
+  E --> M[Vehicle dynamics and signal control]
+  S --> J[Bounded experiment executor]
+  J --> E
+  J --> H[(Local JSON or PostgreSQL)]
+  O[OSM XML] --> G
+  C[CLI / JUnit / JMH] --> E
+```
+
+| Component | Source |
+|---|---|
+| Directed weighted graph | [Network.java](engine/src/main/java/flow/Network.java) |
+| Dijkstra, A*, alternatives | [Router.java](engine/src/main/java/flow/Router.java) |
+| IDM behavior profiles | [Driver.java](engine/src/main/java/flow/Driver.java) |
+| Movement, clock, signals, lane changes, route updates, metrics | [Simulation.java](engine/src/main/java/flow/Simulation.java) |
+| Ring lab | [RingExperiment.java](engine/src/main/java/flow/RingExperiment.java) |
+| OSM XML | [OsmImporter.java](engine/src/main/java/flow/OsmImporter.java) |
+| Comparison and reproduction | [Experiment.java](engine/src/main/java/flow/Experiment.java), [ResearchCli.java](engine/src/main/java/flow/ResearchCli.java) |
+| Scheduling, bounded execution | [LiveService.java](server/src/main/java/flow/server/LiveService.java) |
+| Real-time publishing | [SocketConfig.java](server/src/main/java/flow/server/SocketConfig.java) |
+| HTTP contracts | [FlowController.java](server/src/main/java/flow/server/FlowController.java) |
+| Frontend | [frontend/src](frontend/src/) |
+
+## Verify & reproduce
+
+```sh
+mvn -B verify
+java -cp engine/target/classes flow.Experiment
+java -cp engine/target/classes flow.ResearchCli ring
+java -cp engine/target/classes flow.ResearchCli osm examples/santa-clarita.osm
+java -Xmx2g -cp engine/target/classes flow.ResearchCli scale
+```
+
+For an engine-only verification without Maven or third-party libraries, with Java 21+:
+
+```powershell
+New-Item -ItemType Directory -Force .engine-checks | Out-Null
+javac --release 21 -d .engine-checks (Get-ChildItem engine/src/main/java/flow/*.java).FullName engine/src/test/java/flow/EngineChecks.java
+java -cp .engine-checks flow.EngineChecks
+```
+
+Routing JMH (Linux/macOS, run from root after `mvn test-compile`):
+
+```sh
+mvn -f engine/pom.xml dependency:build-classpath -Dmdep.outputFile=target/classpath.txt
+java -cp "engine/target/classes:engine/target/test-classes:$(cat engine/target/classpath.txt)" org.openjdk.jmh.Main RoutingBenchmark
+```
+
+On Windows, use semicolon-delimited classpath:
+
+```powershell
+mvn -f engine/pom.xml dependency:build-classpath '-Dmdep.outputFile=target/classpath.txt'
+$deps=(Get-Content -Raw engine/target/classpath.txt).Trim()
+java -cp "engine/target/classes;engine/target/test-classes;$deps" org.openjdk.jmh.Main RoutingBenchmark
+```
+
+Browser interaction test while the backend runs on port 8080:
+
+```sh
+cd frontend
+pnpm exec playwright test
+```
+
+The Playwright config defaults to installed Chrome. The CI workflow runs Maven verification, type/unused-symbol checking, dependency audits and browser integration tests. Set FLOW_BROWSER_CHANNEL to the supported alternative browser channel, or install Chrome for Testing with Playwright.
+
+## Documentation
+
+- [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Current status and boundaries](PROJECT_STATUS.md)
+- [Technical report](docs/TECHNICAL_REPORT.md)
+- [Architecture, data model, API and ADRs](docs/ARCHITECTURE.md)
+- [Study guide](STUDY_GUIDE.md)
+- [Release readiness review](docs/RELEASE_REVIEW.md)
+- [Raw experiment, benchmark and map validation evidence](results/)
+
+License: [MIT](LICENSE). OpenStreetMap extract is separately governed by the ODbL and attributed in the application and [example notes](examples/README.md). External open-source dependencies retain their own licenses.

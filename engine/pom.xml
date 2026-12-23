@@ -1,0 +1,9 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+<parent><groupId>dev.flow</groupId><artifactId>flow</artifactId><version>1.0.0</version></parent>
+<artifactId>engine</artifactId>
+<dependencies>
+<dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version><scope>test</scope></dependency>
+<dependency><groupId>org.openjdk.jmh</groupId><artifactId>jmh-core</artifactId><version>1.37</version><scope>test</scope></dependency>
+<dependency><groupId>org.openjdk.jmh</groupId><artifactId>jmh-generator-annprocess</artifactId><version>1.37</version><scope>test</scope></dependency>
+</dependencies><build><plugins><plugin><artifactId>maven-compiler-plugin</artifactId><configuration><proc>full</proc></configuration></plugin></plugins></build>
+</project>

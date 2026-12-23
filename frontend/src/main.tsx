@@ -1,0 +1,1902 @@
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Activity,
+  ArrowDownToLine,
+  ArrowRight,
+  BarChart3,
+  ChevronRight,
+  Clock3,
+  Database,
+  FlaskConical,
+  GitBranch,
+  Layers3,
+  Map as MapIcon,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Route,
+  Search,
+  Settings2,
+  SkipForward,
+  TrafficCone,
+  Upload,
+  Zap,
+} from "lucide-react";
+import TrafficMap from "./TrafficMap";
+import { Comparison, HistoryChart, RingChart } from "./Charts";
+import { api, download, number, strategies } from "./types";
+import type {
+  Config,
+  Job,
+  RingConfig,
+  RingResult,
+  Selection,
+  Snapshot,
+  State,
+  Strategy,
+} from "./types";
+import "./styles.css";
+type Page = "Operations" | "Experiments" | "Analytics" | "Diagnostics";
+const nav = [
+  { name: "Operations", icon: MapIcon },
+  { name: "Experiments", icon: FlaskConical },
+  { name: "Analytics", icon: BarChart3 },
+  { name: "Diagnostics", icon: Activity },
+] as const;
+const initial: Config = {
+  seed: 42,
+  demand: 1.5,
+  autonomy: 0,
+  strategy: "FIXED",
+  latency: 0.1,
+  communication: true,
+  platoonSize: 4,
+  fixedGreenSeconds: 18,
+  peakMultiplier: 1,
+  peakStart: 60,
+  peakDuration: 120,
+};
+const ringInitial: RingConfig = {
+  seed: 42,
+  vehicles: 32,
+  length: 400,
+  autonomy: 0.6,
+  reaction: 0.8,
+  braking: 4,
+  speedVariation: 1,
+  latency: 0.1,
+  duration: 100,
+  coordination: true,
+};
+function formatTime(seconds: number) {
+  return (
+    Math.floor(seconds / 60)
+      .toString()
+      .padStart(2, "0") +
+    ":" +
+    Math.floor(seconds % 60)
+      .toString()
+      .padStart(2, "0")
+  );
+}
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+function Panel({
+  title,
+  extra,
+  children,
+  className = "",
+}: {
+  title: string;
+  extra?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={"panel " + className}>
+      <div className="panel-heading">
+        <h2>{title}</h2>
+        {extra}
+      </div>
+      {children}
+    </section>
+  );
+}
+function Metric({
+  label,
+  value,
+  unit,
+  sub,
+  icon: Icon,
+}: {
+  label: string;
+  value: string | number;
+  unit?: string;
+  sub?: string;
+  icon?: typeof Activity;
+}) {
+  return (
+    <div className="metric">
+      <div className="metric-label">
+        {Icon && <Icon size={14} />} {label}
+      </div>
+      <div className="metric-value">
+        {value}
+        <small>{unit}</small>
+      </div>
+      {sub && <div className="metric-sub">{sub}</div>}
+    </div>
+  );
+}
+function App() {
+  const [page, setPage] = useState<Page>("Operations"),
+    [state, setState] = useState<State | null>(null),
+    [snapshot, setSnapshot] = useState<Snapshot | null>(null),
+    [connected, setConnected] = useState(false),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [config, setConfig] = useState<Config>(initial),
+    [size, setSize] = useState(5),
+    [selected, setSelected] = useState<Selection | null>(null),
+    [layers, setLayers] = useState({
+      vehicles: true,
+      signals: true,
+      incidents: true,
+      congestion: true,
+    }),
+    [history, setHistory] = useState<Snapshot[]>([]);
+  const [job, setJob] = useState<Job | null>(null),
+    [jobs, setJobs] = useState<Job[]>([]),
+    [trials, setTrials] = useState(3),
+    [duration, setDuration] = useState(600),
+    [ringConfig, setRingConfig] = useState<RingConfig>(ringInitial),
+    [ring, setRing] = useState<RingResult | null>(null),
+    [humanRing, setHumanRing] = useState<RingResult | null>(null);
+  const [query, setQuery] = useState(""),
+    [incidentRoad, setIncidentRoad] = useState(""),
+    [incidentSeverity, setIncidentSeverity] = useState(0.6),
+    [closed, setClosed] = useState(true);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const scenarioRef = useRef<HTMLInputElement>(null);
+  const latestTick = useRef(-1);
+  const latestGeneration = useRef(-1);
+  function accept(s: State) {
+    if (s.generation < latestGeneration.current) return;
+    if (s.generation > latestGeneration.current) {
+      latestGeneration.current = s.generation;
+      latestTick.current = -1;
+      setHistory([]);
+      setSelected(null);
+      setIncidentRoad(Object.keys(s.network.roads)[0] ?? "");
+    }
+    setState(s);
+    if (s.snapshot.tick >= latestTick.current) {
+      setSnapshot(s.snapshot);
+      latestTick.current = s.snapshot.tick;
+    }
+  }
+  useEffect(() => {
+    let stopped = false,
+      socket: WebSocket | null = null,
+      reconnect: ReturnType<typeof setTimeout>,
+      poll: ReturnType<typeof setInterval>;
+    api<State>("/state")
+      .then((s) => {
+        if (!stopped) {
+          accept(s);
+          setConfig(s.config);
+          setIncidentRoad(Object.keys(s.network.roads)[0] ?? "");
+        }
+      })
+      .catch((e) => setError(e.message));
+    function open() {
+      if (stopped) return;
+      socket = new WebSocket(
+        (location.protocol === "https:" ? "wss:" : "ws:") +
+          "//" +
+          location.host +
+          "/ws",
+      );
+      socket.onopen = () => setConnected(true);
+      socket.onmessage = (e) => {
+        const next = JSON.parse(e.data) as {
+          generation: number;
+          snapshot: Snapshot;
+          running: boolean;
+          speed: number;
+        };
+        if (next.generation > latestGeneration.current) {
+          api<State>("/state")
+            .then((s) => {
+              if (!stopped) accept(s);
+            })
+            .catch(() => {});
+          return;
+        }
+        if (
+          next.generation !== latestGeneration.current ||
+          next.snapshot.tick < latestTick.current
+        )
+          return;
+        setSnapshot(next.snapshot);
+        latestTick.current = next.snapshot.tick;
+        setState((previous) =>
+          previous
+            ? { ...previous, running: next.running, speed: next.speed }
+            : previous,
+        );
+      };
+      socket.onerror = () => socket?.close();
+      socket.onclose = () => {
+        setConnected(false);
+        if (!stopped) reconnect = setTimeout(open, 2000);
+      };
+    }
+    open();
+    poll = setInterval(() => {
+      if (!socket || socket.readyState !== WebSocket.OPEN)
+        api<State>("/state")
+          .then((s) => {
+            if (!stopped) accept(s);
+          })
+          .catch(() => {});
+    }, 2000);
+    return () => {
+      stopped = true;
+      clearTimeout(reconnect);
+      clearInterval(poll);
+      socket?.close();
+    };
+  }, []);
+  useEffect(() => {
+    if (snapshot)
+      setHistory((old) => {
+        if (old.length && snapshot.tick < old[old.length - 1].tick)
+          return [snapshot];
+        if (old.at(-1)?.tick === snapshot.tick) return old;
+        return [...old.slice(-179), snapshot];
+      });
+  }, [snapshot]);
+  useEffect(() => {
+    if (job?.status !== "running") return;
+    const id = setInterval(
+      () =>
+        api<Job>("/experiments/" + job.id)
+          .then((value) => {
+            setJob(value);
+            if (value.status !== "running")
+              setJobs((prev) => [
+                value,
+                ...prev.filter((j) => j.id !== value.id),
+              ]);
+          })
+          .catch((e) => setError(e.message)),
+      750,
+    );
+    return () => clearInterval(id);
+  }, [job?.id, job?.status]);
+  useEffect(() => {
+    api<Job[]>("/experiments")
+      .then(setJobs)
+      .catch(() => {});
+  }, [page]);
+  async function action(path: string, body?: unknown, method?: string) {
+    setError("");
+    setBusy(true);
+    try {
+      const result = await api<State>(path, body, method);
+      accept(result);
+      return result;
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reset() {
+    const result = await action("/reset", { size, config });
+    if (result) {
+      setSelected(null);
+      setHistory([]);
+      setIncidentRoad(Object.keys(result.network.roads)[0] ?? "");
+      setPage("Operations");
+    }
+  }
+  async function control(running: boolean, speed = state?.speed ?? 4) {
+    await action("/control", { running, speed });
+  }
+  async function experiment() {
+    setError("");
+    try {
+      setJob(
+        await api<Job>("/experiments", {
+          ticks: duration * 4,
+          trials,
+          seed: config.seed,
+          demand: config.demand,
+          autonomy: config.autonomy,
+        }),
+      );
+      setPage("Analytics");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function runRing() {
+    setBusy(true);
+    setError("");
+    try {
+      const a = await api<RingResult>("/ring", {
+        ...ringConfig,
+        autonomy: 0,
+        coordination: false,
+      });
+      const b = await api<RingResult>("/ring", ringConfig);
+      setRing(b);
+      setHumanRing(a);
+      setPage("Analytics");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function exportJob(format: "json" | "csv") {
+    if (!job?.trials.length) return;
+    if (format === "json")
+      download(
+        "flow-experiment-" + job.id + ".json",
+        JSON.stringify(job, null, 2),
+        "application/json",
+      );
+    else {
+      const keys = [
+        "requested",
+        "entered",
+        "exited",
+        "active",
+        "pending",
+        "meanTravel",
+        "medianTravel",
+        "p95Travel",
+        "throughput",
+        "meanDelay",
+        "stops",
+        "hardBrakes",
+        "distance",
+        "congestionSeconds",
+        "routeNanos",
+        "processingNanos",
+        "memoryBytes",
+        "messages",
+        "maxWait",
+      ] as const;
+      download(
+        "flow-experiment-" + job.id + ".csv",
+        [
+          "seed,strategy,autonomy,ticks," + keys.join(","),
+          ...job.trials.map((t) =>
+            [
+              t.seed,
+              t.strategy,
+              t.autonomy,
+              t.ticks,
+              ...keys.map((k) => t.metrics[k]),
+            ].join(","),
+          ),
+        ].join("\n"),
+        "text/csv",
+      );
+    }
+  }
+  const s = snapshot,
+    m = s?.metrics;
+  const road =
+    selected?.kind === "road" ? state?.network.roads[selected.id] : undefined;
+  const rv = road ? s?.roads.find((r) => r.id === road.id) : undefined;
+  const vehicle =
+    selected?.kind === "vehicle"
+      ? s?.vehicles.find((v) => String(v.id) === selected.id)
+      : undefined;
+  const junction =
+    selected?.kind === "junction"
+      ? state?.network.junctions[selected.id]
+      : undefined;
+  const signal = junction
+    ? s?.signals.find((v) => v.junction === junction.id)
+    : undefined;
+  const bottlenecks = [...(s?.roads ?? [])]
+    .sort((a, b) => b.queue - a.queue || b.occupancy - a.occupancy)
+    .filter((r) => r.id.toLowerCase().includes(query.toLowerCase()))
+    .slice(0, 8);
+  const roadOptions = Object.values(state?.network.roads ?? {});
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">
+            <Route size={25} />
+          </div>
+          <div>
+            <strong>
+              FLOW<span>.</span>
+            </strong>
+            <small>TRAFFIC INTELLIGENCE</small>
+          </div>
+        </div>
+        <div className="side-section">WORKSPACE</div>
+        <nav>
+          {nav.map(({ name, icon: Icon }) => (
+            <button
+              key={name}
+              className={"nav-item " + (page === name ? "active" : "")}
+              onClick={() => setPage(name)}
+            >
+              <Icon size={18} />
+              {name}
+              {page === name && (
+                <ChevronRight size={14} className="nav-arrow" />
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="side-section">NETWORK</div>
+        <div className="network-summary">
+          <div className="network-icon">
+            <GitBranch size={19} />
+          </div>
+          <div>
+            <b>{state?.source ?? "Loading network"}</b>
+            <small>
+              {Object.keys(state?.network.roads ?? {}).length} directed roads
+            </small>
+          </div>
+        </div>
+        <button
+          className="ghost side-button"
+          onClick={() => fileRef.current?.click()}
+        >
+          <Upload size={15} /> Import OSM XML
+        </button>
+        <button
+          className="ghost side-button"
+          onClick={async () => {
+            try {
+              download(
+                "flow-scenario.json",
+                JSON.stringify(await api("/scenario"), null, 2),
+                "application/json",
+              );
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+        >
+          <ArrowDownToLine size={15} /> Save scenario
+        </button>
+        <button
+          className="ghost side-button"
+          onClick={() => scenarioRef.current?.click()}
+        >
+          <Upload size={15} /> Load scenario
+        </button>
+        <input
+          ref={scenarioRef}
+          type="file"
+          accept=".json"
+          hidden
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              try {
+                const result = await action(
+                  "/scenario",
+                  JSON.parse(await file.text()),
+                );
+                if (result) {
+                  setConfig(result.config);
+                  setSelected(null);
+                  setHistory([]);
+                  setPage("Operations");
+                }
+              } catch (e) {
+                setError((e as Error).message);
+              }
+            }
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".osm,.xml"
+          hidden
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              const form = new FormData();
+              form.append("file", file);
+              const result = await action("/osm", form);
+              if (result) {
+                setSelected(null);
+                setHistory([]);
+                setIncidentRoad(Object.keys(result.network.roads)[0] ?? "");
+                setPage("Operations");
+              }
+            }
+            e.target.value = "";
+          }}
+        />
+        <div className="sidebar-bottom">
+          <div className="system-tag">
+            <span
+              className={"status-dot " + (connected ? "online" : "offline")}
+            />
+            <div>
+              <b>{connected ? "Stream connected" : "Reconnecting"}</b>
+              <small>Local simulation service</small>
+            </div>
+          </div>
+          <div className="version">
+            FLOW / ENGINE 1.0 <span>●</span>
+          </div>
+        </div>
+      </aside>
+      <main>
+        <header className="topbar">
+          <div className="breadcrumb">
+            Workspace <ChevronRight size={14} /> <b>{page}</b>
+          </div>
+          <div className="top-actions">
+            <span className="tag">
+              <Database size={13} /> SIMULATED DATA
+            </span>
+            <button className="ghost" onClick={() => setPage("Experiments")}>
+              <Plus size={16} /> New scenario
+            </button>
+          </div>
+        </header>
+        <div className="body">
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">FLOW / {page.toUpperCase()}</div>
+              <h1>
+                {page === "Operations"
+                  ? "Network operations"
+                  : page === "Experiments"
+                    ? "Scenario laboratory"
+                    : page === "Analytics"
+                      ? "Performance analysis"
+                      : "System diagnostics"}
+              </h1>
+              <p>
+                {page === "Operations"
+                  ? "Monitor traffic flow, inspect entities, and intervene in the running simulation."
+                  : page === "Experiments"
+                    ? "Configure reproducible tests across traffic management strategies."
+                    : page === "Analytics"
+                      ? "Compare measured outcomes and inspect congestion dynamics."
+                      : "Inspect engine processing, transport connection, and resource usage."}
+              </p>
+            </div>
+            {page === "Operations" && (
+              <div className="heading-actions">
+                <button className="ghost" onClick={() => setPage("Analytics")}>
+                  <BarChart3 size={16} /> Analytics
+                </button>
+                <button
+                  className="primary"
+                  onClick={() => control(!state?.running)}
+                  disabled={!state || busy}
+                >
+                  {state?.running ? <Pause size={16} /> : <Play size={16} />}{" "}
+                  {state?.running ? "Pause simulation" : "Run simulation"}
+                </button>
+              </div>
+            )}
+          </div>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+              <button onClick={() => setError("")} aria-label="Dismiss error">
+                ×
+              </button>
+            </div>
+          )}
+          {page === "Operations" &&
+            (!state || !s || !m ? (
+              <div className="empty">Connecting to simulation engine…</div>
+            ) : (
+              <>
+                <div className="metrics-strip">
+                  <Metric
+                    label="Active vehicles"
+                    icon={Activity}
+                    value={m.active}
+                    sub={m.pending + " waiting to enter"}
+                  />
+                  <Metric
+                    label="Throughput"
+                    icon={Route}
+                    value={number(m.throughput)}
+                    unit=" veh/h"
+                    sub={m.exited + " completed trips"}
+                  />
+                  <Metric
+                    label="Mean travel time"
+                    icon={Clock3}
+                    value={m.exited ? number(m.meanTravel, 1) : "—"}
+                    unit=" s"
+                    sub={
+                      m.exited
+                        ? "P95 " + number(m.p95Travel, 1) + " s"
+                        : "Awaiting completed trips"
+                    }
+                  />
+                  <Metric
+                    label="Mean stopped delay"
+                    icon={TrafficCone}
+                    value={number(m.meanDelay, 1)}
+                    unit=" s"
+                    sub={m.stops + " stop events"}
+                  />
+                  <Metric
+                    label="Hard braking"
+                    icon={Zap}
+                    value={number(m.hardBrakes)}
+                    sub="Deceleration below −3 m/s²"
+                  />
+                </div>
+                <div className="workspace">
+                  <Panel
+                    title="Network map"
+                    extra={
+                      <div className="inline">
+                        <span className="subtle">{state.source}</span>
+                        <span className="tiny-tag">
+                          {strategies[state.config.strategy]}
+                        </span>
+                      </div>
+                    }
+                    className="map-panel"
+                  >
+                    <div className="map-toolbar">
+                      <span>
+                        <Layers3 size={16} /> Layers
+                      </span>
+                      {Object.entries(layers).map(([key, value]) => (
+                        <label key={key}>
+                          <input
+                            type="checkbox"
+                            checked={value}
+                            onChange={() =>
+                              setLayers({ ...layers, [key]: !value })
+                            }
+                          />
+                          {key[0].toUpperCase() + key.slice(1)}
+                        </label>
+                      ))}
+                    </div>
+                    <TrafficMap
+                      network={state.network}
+                      snapshot={s}
+                      layers={layers}
+                      onSelect={setSelected}
+                      selected={selected}
+                    />
+                    <div className="playback">
+                      <button
+                        className="icon-button"
+                        aria-label={state.running ? "Pause" : "Play"}
+                        onClick={() => control(!state.running)}
+                      >
+                        {state.running ? (
+                          <Pause size={18} />
+                        ) : (
+                          <Play size={18} />
+                        )}
+                      </button>
+                      <button
+                        className="icon-button"
+                        aria-label="Step one tick"
+                        onClick={() => action("/step", {}, "POST")}
+                      >
+                        <SkipForward size={18} />
+                      </button>
+                      <button
+                        className="icon-button"
+                        aria-label="Reset scenario"
+                        onClick={reset}
+                      >
+                        <RefreshCw size={17} />
+                      </button>
+                      <span className="divider" />
+                      <b className="mono">{formatTime(s.time)}</b>
+                      <span className="timeline">
+                        <i
+                          style={{
+                            width: Math.min(100, (s.time / 1800) * 100) + "%",
+                          }}
+                        />
+                      </span>
+                      <span className="subtle">30:00</span>
+                      <Field label="Speed">
+                        <select
+                          value={state.speed}
+                          onChange={(e) =>
+                            control(state.running, +e.target.value)
+                          }
+                        >
+                          {[1, 2, 4, 8, 16].map((v) => (
+                            <option key={v} value={v}>
+                              {v}×
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                  </Panel>
+                  <Panel
+                    title="Entity inspector"
+                    extra={<Search size={16} />}
+                    className="inspector"
+                  >
+                    {selected ? (
+                      <>
+                        <div className="inspector-title">
+                          <span className="tiny-tag">
+                            {selected.kind.toUpperCase()}
+                          </span>
+                          <h3>
+                            {selected.kind === "vehicle"
+                              ? "Vehicle " + selected.id
+                              : selected.id}
+                          </h3>
+                          <button
+                            className="text-button"
+                            onClick={() => setSelected(null)}
+                          >
+                            Clear selection
+                          </button>
+                        </div>
+                        {road && rv ? (
+                          <>
+                            <dl className="details">
+                              <dt>Origin</dt>
+                              <dd>{road.from}</dd>
+                              <dt>Destination</dt>
+                              <dd>{road.to}</dd>
+                              <dt>Length</dt>
+                              <dd>{number(road.length)} m</dd>
+                              <dt>Lanes</dt>
+                              <dd>{road.lanes}</dd>
+                              <dt>Speed limit</dt>
+                              <dd>{number(road.speed * 3.6)} km/h</dd>
+                              <dt>Mean speed</dt>
+                              <dd>{number(rv.speed * 3.6, 1)} km/h</dd>
+                              <dt>Vehicles</dt>
+                              <dd>{rv.vehicles}</dd>
+                              <dt>Queue</dt>
+                              <dd>{rv.queue}</dd>
+                              <dt>Occupancy</dt>
+                              <dd>{number(rv.occupancy * 100, 1)}%</dd>
+                              <dt>Stopped time</dt>
+                              <dd>{number(m.roadDelay[road.id] ?? 0)} s</dd>
+                              <dt>Status</dt>
+                              <dd className={rv.closed ? "danger" : "success"}>
+                                {rv.closed ? "Closed" : "Open"}
+                              </dd>
+                            </dl>
+                            <div className="inspector-actions">
+                              <button
+                                className={
+                                  rv.closed ? "ghost" : "danger-button"
+                                }
+                                onClick={() =>
+                                  rv.closed
+                                    ? action(
+                                        "/incidents?road=" +
+                                          encodeURIComponent(road.id),
+                                        undefined,
+                                        "DELETE",
+                                      )
+                                    : action("/incidents", {
+                                        road: road.id,
+                                        severity: 1,
+                                        closed: true,
+                                      })
+                                }
+                              >
+                                {rv.closed ? "Reopen road" : "Close road"}
+                              </button>
+                              <button
+                                className="ghost"
+                                onClick={() =>
+                                  action("/incidents", {
+                                    road: road.id,
+                                    severity: 0.6,
+                                    closed: false,
+                                  })
+                                }
+                              >
+                                Create accident
+                              </button>
+                              <button
+                                className="ghost"
+                                disabled={road.lanes >= 8}
+                                onClick={async () => {
+                                  const result = await action(
+                                    "/infrastructure?road=" +
+                                      encodeURIComponent(road.id),
+                                    {},
+                                    "POST",
+                                  );
+                                  if (result) setHistory([]);
+                                }}
+                              >
+                                Create +1 lane variant (reset)
+                              </button>
+                            </div>
+                          </>
+                        ) : vehicle ? (
+                          <dl className="details">
+                            <dt>Driver</dt>
+                            <dd>{vehicle.driver}</dd>
+                            <dt>Road</dt>
+                            <dd>
+                              <button
+                                className="text-button"
+                                onClick={() =>
+                                  setSelected({
+                                    kind: "road",
+                                    id: vehicle.road,
+                                  })
+                                }
+                              >
+                                {vehicle.road}
+                              </button>
+                            </dd>
+                            <dt>Lane</dt>
+                            <dd>{vehicle.lane + 1}</dd>
+                            <dt>Position</dt>
+                            <dd>{number(vehicle.position, 1)} m</dd>
+                            <dt>Speed</dt>
+                            <dd>{number(vehicle.speed * 3.6, 1)} km/h</dd>
+                            <dt>Acceleration</dt>
+                            <dd>{number(vehicle.acceleration, 2)} m/s²</dd>
+                            <dt>Destination</dt>
+                            <dd>{vehicle.destination}</dd>
+                            <dt>Stopped delay</dt>
+                            <dd>{number(vehicle.waiting, 1)} s</dd>
+                          </dl>
+                        ) : junction ? (
+                          <>
+                            <dl className="details">
+                              <dt>Position X</dt>
+                              <dd>{number(junction.x)} m</dd>
+                              <dt>Position Y</dt>
+                              <dd>{number(junction.y)} m</dd>
+                              <dt>Signal</dt>
+                              <dd>
+                                {signal
+                                  ? signal.clearance
+                                    ? "All red"
+                                    : "Green"
+                                  : "Uncontrolled"}
+                              </dd>
+                              <dt>Green approach</dt>
+                              <dd>{signal?.green ?? "—"}</dd>
+                              <dt>Phase age</dt>
+                              <dd>{number(signal?.phaseAge ?? 0, 1)} s</dd>
+                            </dl>
+                            <div className="related">
+                              <h4>Connected roads</h4>
+                              {roadOptions
+                                .filter(
+                                  (r) =>
+                                    r.from === junction.id ||
+                                    r.to === junction.id,
+                                )
+                                .map((r) => (
+                                  <button
+                                    key={r.id}
+                                    onClick={() =>
+                                      setSelected({ kind: "road", id: r.id })
+                                    }
+                                  >
+                                    {r.id}
+                                    <ArrowRight size={14} />
+                                  </button>
+                                ))}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="empty compact">
+                            Entity is no longer active.
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="inspector-empty">
+                        <div className="target-icon">
+                          <Search size={25} />
+                        </div>
+                        <h3>Inspect the network</h3>
+                        <p>
+                          Select a road, vehicle, or intersection on the map to
+                          view state and relationships.
+                        </p>
+                      </div>
+                    )}
+                    {selected &&
+                      s.events?.filter((e) => e.entity === selected.id).length >
+                        0 && (
+                        <div className="related">
+                          <h4>RECENT EVENTS</h4>
+                          {s.events
+                            .filter((e) => e.entity === selected.id)
+                            .slice(-4)
+                            .reverse()
+                            .map((e, i) => (
+                              <div className="event-item" key={i}>
+                                <b>
+                                  {formatTime(e.time)} · {e.type}
+                                </b>
+                                <small>{e.detail}</small>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    <div className="inspector-footer">
+                      <h4>SCENARIO CONFIGURATION</h4>
+                      <dl className="details">
+                        <dt>Seed</dt>
+                        <dd>{state.config.seed}</dd>
+                        <dt>Demand</dt>
+                        <dd>{state.config.demand} veh/s</dd>
+                        <dt>AV adoption</dt>
+                        <dd>{number(state.config.autonomy * 100)}%</dd>
+                        <dt>Incidents</dt>
+                        <dd>{s.incidents.length}</dd>
+                      </dl>
+                      <button
+                        className="ghost full"
+                        onClick={() => setPage("Experiments")}
+                      >
+                        <Settings2 size={15} /> Configure scenario
+                      </button>
+                    </div>
+                  </Panel>
+                </div>
+                <div className="bottom-grid">
+                  <Panel
+                    title="Network bottlenecks"
+                    extra={
+                      <div className="table-search">
+                        <Search size={14} />
+                        <input
+                          placeholder="Find road"
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                        />
+                      </div>
+                    }
+                  >
+                    <div className="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Road segment</th>
+                            <th>Queue</th>
+                            <th>Occupancy</th>
+                            <th>Avg speed</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bottlenecks.map((r) => (
+                            <tr
+                              key={r.id}
+                              onClick={() =>
+                                setSelected({ kind: "road", id: r.id })
+                              }
+                            >
+                              <td>
+                                <button
+                                  className="text-button"
+                                  onClick={() =>
+                                    setSelected({ kind: "road", id: r.id })
+                                  }
+                                >
+                                  {r.id}
+                                </button>
+                              </td>
+                              <td>{r.queue}</td>
+                              <td>
+                                <span className="mini-bar">
+                                  <i
+                                    style={{
+                                      width:
+                                        Math.min(100, r.occupancy * 100) + "%",
+                                    }}
+                                  />
+                                </span>
+                                {number(r.occupancy * 100)}%
+                              </td>
+                              <td>{number(r.speed * 3.6, 1)} km/h</td>
+                              <td>
+                                <span
+                                  className={
+                                    "status-dot " +
+                                    (r.closed ? "offline" : "online")
+                                  }
+                                />
+                                {r.closed
+                                  ? "Closed"
+                                  : r.severity
+                                    ? "Incident"
+                                    : "Open"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Panel>
+                  <Panel
+                    title="Vehicle accumulation"
+                    extra={<span className="subtle">Recent snapshots</span>}
+                  >
+                    <div className="chart-title">
+                      <b>{m.active}</b>
+                      <span> active vehicles</span>
+                    </div>
+                    <HistoryChart history={history} metric="active" />
+                    <div className="chart-footer">
+                      <span>
+                        {history.length ? formatTime(history[0].time) : "00:00"}
+                      </span>
+                      <span>{formatTime(s.time)}</span>
+                    </div>
+                    <p className="panel-note">
+                      Accumulation reflects entered vehicles minus completed
+                      trips. Pending demand is tracked separately.
+                    </p>
+                  </Panel>
+                </div>
+              </>
+            ))}
+          {page === "Experiments" && (
+            <div className="experiment-grid">
+              <Panel
+                title="Urban network scenario"
+                extra={<span className="tiny-tag">DETERMINISTIC</span>}
+              >
+                <div className="form-panel">
+                  <Field label="Strategy">
+                    <select
+                      value={config.strategy}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          strategy: e.target.value as Strategy,
+                        })
+                      }
+                    >
+                      {Object.entries(strategies).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <div className="form-row">
+                    <Field label="Grid dimension">
+                      <input
+                        type="number"
+                        min={2}
+                        max={12}
+                        value={size}
+                        onChange={(e) => setSize(+e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Random seed">
+                      <input
+                        type="number"
+                        value={config.seed}
+                        onChange={(e) =>
+                          setConfig({ ...config, seed: +e.target.value })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <Field
+                    label={
+                      "Demand · " + config.demand.toFixed(2) + " vehicles/s"
+                    }
+                  >
+                    <input
+                      type="range"
+                      min="0"
+                      max="5"
+                      step=".25"
+                      value={config.demand}
+                      onChange={(e) =>
+                        setConfig({ ...config, demand: +e.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label={
+                      "AV adoption · " + number(config.autonomy * 100) + "%"
+                    }
+                  >
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step=".05"
+                      value={config.autonomy}
+                      onChange={(e) =>
+                        setConfig({ ...config, autonomy: +e.target.value })
+                      }
+                    />
+                  </Field>
+                  <div className="form-row">
+                    <Field label="Latency (seconds)">
+                      <input
+                        type="number"
+                        min="0"
+                        max="5"
+                        step=".1"
+                        value={config.latency}
+                        onChange={(e) =>
+                          setConfig({ ...config, latency: +e.target.value })
+                        }
+                      />
+                    </Field>
+                    <Field label="Platoon size">
+                      <input
+                        type="number"
+                        min="1"
+                        max="12"
+                        value={config.platoonSize}
+                        onChange={(e) =>
+                          setConfig({ ...config, platoonSize: +e.target.value })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={config.communication}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          communication: e.target.checked,
+                        })
+                      }
+                    />{" "}
+                    Vehicle communication enabled
+                  </label>
+                  <div className="form-row">
+                    <Field label="Fixed green (seconds)">
+                      <input
+                        type="number"
+                        min="5"
+                        max="60"
+                        value={config.fixedGreenSeconds}
+                        onChange={(e) =>
+                          setConfig({
+                            ...config,
+                            fixedGreenSeconds: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field label="Peak demand multiplier">
+                      <input
+                        type="number"
+                        min="0"
+                        max="3"
+                        step=".25"
+                        value={config.peakMultiplier}
+                        onChange={(e) =>
+                          setConfig({
+                            ...config,
+                            peakMultiplier: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <div className="form-row">
+                    <Field label="Peak start (seconds)">
+                      <input
+                        type="number"
+                        min="0"
+                        max="1800"
+                        value={config.peakStart}
+                        onChange={(e) =>
+                          setConfig({ ...config, peakStart: +e.target.value })
+                        }
+                      />
+                    </Field>
+                    <Field label="Peak duration (seconds)">
+                      <input
+                        type="number"
+                        min="0"
+                        max="1800"
+                        value={config.peakDuration}
+                        onChange={(e) =>
+                          setConfig({
+                            ...config,
+                            peakDuration: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <button
+                    className="primary full"
+                    disabled={busy}
+                    onClick={reset}
+                  >
+                    <Play size={16} /> Initialize scenario
+                  </button>
+                  <hr />
+                  <h3>Controlled strategy comparison</h3>
+                  <p className="panel-note">
+                    Uses the currently loaded network and identical seeded
+                    demand. Fixed baseline has 0% AV; other strategies use
+                    configured adoption.
+                  </p>
+                  <div className="form-row">
+                    <Field label="Duration (seconds)">
+                      <input
+                        type="number"
+                        min="10"
+                        max="600"
+                        value={duration}
+                        onChange={(e) => setDuration(+e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Trials per strategy">
+                      <input
+                        type="number"
+                        min="1"
+                        max="5"
+                        value={trials}
+                        onChange={(e) => setTrials(+e.target.value)}
+                      />
+                    </Field>
+                  </div>
+                  <button
+                    className="primary full"
+                    disabled={job?.status === "running"}
+                    onClick={experiment}
+                  >
+                    <FlaskConical size={16} /> Run comparison
+                  </button>
+                </div>
+              </Panel>
+              <Panel
+                title="Disruptions & incidents"
+                extra={<TrafficCone size={17} />}
+              >
+                <div className="form-panel">
+                  <p className="panel-note">
+                    Apply disruptions to the currently loaded network. Existing
+                    vehicles may drain from a closed road, but new entries are
+                    blocked.
+                  </p>
+                  <Field label="Road segment">
+                    <select
+                      value={incidentRoad}
+                      onChange={(e) => setIncidentRoad(e.target.value)}
+                    >
+                      {roadOptions.map((r) => (
+                        <option key={r.id}>{r.id}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field
+                    label={
+                      "Incident severity · " +
+                      number(incidentSeverity * 100) +
+                      "%"
+                    }
+                  >
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step=".1"
+                      value={incidentSeverity}
+                      onChange={(e) => setIncidentSeverity(+e.target.value)}
+                    />
+                  </Field>
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={closed}
+                      onChange={(e) => setClosed(e.target.checked)}
+                    />{" "}
+                    Close road to new entries
+                  </label>
+                  <button
+                    className="danger-button full"
+                    disabled={!incidentRoad || busy}
+                    onClick={() =>
+                      action("/incidents", {
+                        road: incidentRoad,
+                        severity: incidentSeverity,
+                        closed,
+                      })
+                    }
+                  >
+                    <Plus size={16} /> Apply incident
+                  </button>
+                  <h3>Active incidents</h3>
+                  {(s?.incidents ?? []).length === 0 ? (
+                    <p className="empty compact">No active incidents</p>
+                  ) : (
+                    s?.incidents.map((i) => (
+                      <div className="incident-row" key={i.road}>
+                        <span>
+                          <b>{i.road}</b>
+                          <small>
+                            {i.closed ? "Closure" : "Reduced speed"}
+                          </small>
+                        </span>
+                        <button
+                          className="ghost"
+                          onClick={() =>
+                            action(
+                              "/incidents?road=" + encodeURIComponent(i.road),
+                              undefined,
+                              "DELETE",
+                            )
+                          }
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </Panel>
+              <Panel
+                title="Phantom jam research"
+                extra={<span className="tiny-tag">RING ROAD</span>}
+              >
+                <div className="form-panel">
+                  <p className="panel-note">
+                    A two-second braking disturbance is injected after 10
+                    seconds. Compare matched human and mixed autonomous traffic.
+                  </p>
+                  <div className="form-row">
+                    <Field label="Vehicle count">
+                      <input
+                        type="number"
+                        min="2"
+                        max="150"
+                        value={ringConfig.vehicles}
+                        onChange={(e) =>
+                          setRingConfig({
+                            ...ringConfig,
+                            vehicles: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field label="Ring length (m)">
+                      <input
+                        type="number"
+                        min="60"
+                        max="5000"
+                        value={ringConfig.length}
+                        onChange={(e) =>
+                          setRingConfig({
+                            ...ringConfig,
+                            length: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <Field
+                    label={
+                      "Autonomy · " + number(ringConfig.autonomy * 100) + "%"
+                    }
+                  >
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step=".05"
+                      value={ringConfig.autonomy}
+                      onChange={(e) =>
+                        setRingConfig({
+                          ...ringConfig,
+                          autonomy: +e.target.value,
+                        })
+                      }
+                    />
+                  </Field>
+                  <div className="form-row">
+                    <Field label="Reaction delay (s)">
+                      <input
+                        type="number"
+                        min="0"
+                        max="2"
+                        step=".1"
+                        value={ringConfig.reaction}
+                        onChange={(e) =>
+                          setRingConfig({
+                            ...ringConfig,
+                            reaction: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field label="Brake pulse (m/s²)">
+                      <input
+                        type="number"
+                        min="1"
+                        max="8"
+                        step=".5"
+                        value={ringConfig.braking}
+                        onChange={(e) =>
+                          setRingConfig({
+                            ...ringConfig,
+                            braking: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <div className="form-row">
+                    <Field label="Speed variation (m/s)">
+                      <input
+                        type="number"
+                        min="0"
+                        max="5"
+                        step=".1"
+                        value={ringConfig.speedVariation}
+                        onChange={(e) =>
+                          setRingConfig({
+                            ...ringConfig,
+                            speedVariation: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field label="Latency (s)">
+                      <input
+                        type="number"
+                        min="0"
+                        max="3"
+                        step=".1"
+                        value={ringConfig.latency}
+                        onChange={(e) =>
+                          setRingConfig({
+                            ...ringConfig,
+                            latency: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <div className="form-row">
+                    <Field label="Duration (s)">
+                      <input
+                        type="number"
+                        min="10"
+                        max="300"
+                        value={ringConfig.duration}
+                        onChange={(e) =>
+                          setRingConfig({
+                            ...ringConfig,
+                            duration: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field label="Seed">
+                      <input
+                        type="number"
+                        value={ringConfig.seed}
+                        onChange={(e) =>
+                          setRingConfig({
+                            ...ringConfig,
+                            seed: +e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={ringConfig.coordination}
+                      onChange={(e) =>
+                        setRingConfig({
+                          ...ringConfig,
+                          coordination: e.target.checked,
+                        })
+                      }
+                    />{" "}
+                    Cooperative braking enabled
+                  </label>
+                  <button
+                    className="primary full"
+                    disabled={busy}
+                    onClick={runRing}
+                  >
+                    <Activity size={16} /> Run ring experiment
+                  </button>
+                </div>
+              </Panel>
+            </div>
+          )}
+          {page === "Analytics" && (
+            <div className="analytics-grid">
+              <Panel
+                title="Strategy comparison"
+                extra={
+                  <div className="inline">
+                    <button
+                      className="ghost"
+                      onClick={() => exportJob("csv")}
+                      disabled={!job?.trials.length}
+                    >
+                      <ArrowDownToLine size={14} /> CSV
+                    </button>
+                    <button
+                      className="ghost"
+                      onClick={() => exportJob("json")}
+                      disabled={!job?.trials.length}
+                    >
+                      <ArrowDownToLine size={14} /> JSON
+                    </button>
+                  </div>
+                }
+              >
+                {job?.status === "running" ? (
+                  <div className="empty">
+                    <span className="spinner" /> Running controlled trials…
+                  </div>
+                ) : job?.status === "failed" ? (
+                  <div className="error">{job.error}</div>
+                ) : job?.trials.length ? (
+                  <>
+                    <div className="result-info">
+                      <span className="status-dot online" /> {job.trials.length}{" "}
+                      completed trials · {job.trials[0].ticks / 4} simulated
+                      seconds per trial
+                    </div>
+                    <Comparison trials={job.trials} />
+                    <p className="panel-note">
+                      Travel times include completed trips only; compare
+                      throughput and pending demand to account for unfinished
+                      journeys. SD is the sample standard deviation across
+                      seeds.
+                    </p>
+                  </>
+                ) : (
+                  <div className="empty">
+                    <FlaskConical size={26} />
+                    <h3>No experiment selected</h3>
+                    <p>
+                      Run a strategy comparison to populate measured results.
+                    </p>
+                    <button
+                      className="primary"
+                      onClick={() => setPage("Experiments")}
+                    >
+                      Configure experiment
+                    </button>
+                  </div>
+                )}
+              </Panel>
+              <Panel
+                title="Experiment history"
+                extra={<span className="tiny-tag">{jobs.length} RUNS</span>}
+              >
+                <div className="history-list">
+                  {jobs.length ? (
+                    jobs.map((j) => (
+                      <button key={j.id} onClick={() => setJob(j)}>
+                        <span>
+                          <b>{j.id.slice(0, 8)}</b>
+                          <small>
+                            {j.trials.length} trials · {j.status}
+                          </small>
+                        </span>
+                        <ChevronRight size={14} />
+                      </button>
+                    ))
+                  ) : (
+                    <div className="empty compact">No recorded runs.</div>
+                  )}
+                </div>
+              </Panel>
+              <Panel
+                title="Traffic shockwaves"
+                extra={
+                  <button
+                    className="ghost"
+                    disabled={!ring}
+                    onClick={() =>
+                      download(
+                        "flow-ring.json",
+                        JSON.stringify({ human: humanRing, mixed: ring }),
+                        "application/json",
+                      )
+                    }
+                  >
+                    <ArrowDownToLine size={14} /> Export
+                  </button>
+                }
+                className="wide-panel"
+              >
+                {ring && humanRing ? (
+                  <>
+                    <div className="ring-summary">
+                      <Metric
+                        label="Human mean speed"
+                        value={number(humanRing.meanSpeed, 2)}
+                        unit=" m/s"
+                      />
+                      <Metric
+                        label="Mixed mean speed"
+                        value={number(ring.meanSpeed, 2)}
+                        unit=" m/s"
+                      />
+                      <Metric
+                        label="Human hard braking"
+                        value={humanRing.hardBrakes}
+                      />
+                      <Metric
+                        label="Mixed hard braking"
+                        value={ring.hardBrakes}
+                      />
+                      <Metric
+                        label="Mixed speed deviation"
+                        value={number(ring.speedDeviation, 2)}
+                        unit=" m/s"
+                      />
+                    </div>
+                    <div className="ring-plots">
+                      <div>
+                        <h3>Human baseline</h3>
+                        <RingChart result={humanRing} />
+                      </div>
+                      <div>
+                        <h3>Mixed traffic</h3>
+                        <RingChart result={ring} />
+                      </div>
+                    </div>
+                    <p className="panel-note">
+                      Horizontal axis is simulation time, vertical axis is
+                      position around the ring. Orange points indicate low
+                      speed. Human and mixed throughput:{" "}
+                      {number(humanRing.throughput)} / {number(ring.throughput)}{" "}
+                      vehicles/hour (measured boundary crossings).
+                    </p>
+                  </>
+                ) : (
+                  <div className="empty">
+                    <Activity size={26} />
+                    <h3>No ring experiment</h3>
+                    <button
+                      className="ghost"
+                      onClick={() => setPage("Experiments")}
+                    >
+                      Open phantom jam lab
+                    </button>
+                  </div>
+                )}
+              </Panel>
+              {m && (
+                <Panel title="Current run performance" className="wide-panel">
+                  <div className="ring-summary">
+                    <Metric
+                      label="Median travel"
+                      value={m.exited ? number(m.medianTravel, 1) : "—"}
+                      unit=" s"
+                    />
+                    <Metric
+                      label="P95 travel"
+                      value={m.exited ? number(m.p95Travel, 1) : "—"}
+                      unit=" s"
+                    />
+                    <Metric
+                      label="Distance"
+                      value={number(m.distance / 1000, 2)}
+                      unit=" km"
+                    />
+                    <Metric
+                      label="Max stopped delay"
+                      value={number(m.maxWait, 1)}
+                      unit=" s"
+                    />
+                    <Metric
+                      label="Congestion"
+                      value={number(m.congestionSeconds)}
+                      unit=" road·s"
+                    />
+                  </div>
+                  <div className="ring-plots">
+                    <div>
+                      <h3>Travel time distribution (completed trips)</h3>
+                      <div className="histogram">
+                        {Object.entries(m.travelHistogram ?? {}).map(
+                          ([range, count]) => (
+                            <div key={range} className="hist-bin">
+                              <span>{count}</span>
+                              <div
+                                style={{
+                                  height:
+                                    (count /
+                                      Math.max(
+                                        1,
+                                        ...Object.values(
+                                          m.travelHistogram ?? {},
+                                        ),
+                                      )) *
+                                      90 +
+                                    "px",
+                                }}
+                              />
+                              <small>{range}</small>
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <h3>Driver-group travel time (seconds)</h3>
+                      <dl className="details">
+                        {Object.entries(m.groupTravel).map(([driver, mean]) => (
+                          <React.Fragment key={driver}>
+                            <dt>{driver}</dt>
+                            <dd>{number(mean, 1)}</dd>
+                          </React.Fragment>
+                        ))}
+                      </dl>
+                    </div>
+                  </div>
+                  <div className="ring-plots">
+                    <div>
+                      <h3>Completed trips</h3>
+                      <HistoryChart history={history} metric="exited" />
+                    </div>
+                    <div>
+                      <h3>Pending demand</h3>
+                      <HistoryChart
+                        history={history}
+                        metric="pending"
+                        color="#e4ad64"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    className="ghost export-live"
+                    onClick={() =>
+                      download(
+                        "flow-snapshot.json",
+                        JSON.stringify(s, null, 2),
+                        "application/json",
+                      )
+                    }
+                  >
+                    <ArrowDownToLine size={15} /> Export current snapshot
+                  </button>
+                </Panel>
+              )}
+            </div>
+          )}
+          {page === "Diagnostics" && (
+            <>
+              <div className="metrics-strip">
+                {m && (
+                  <>
+                    <Metric
+                      label="Tick processing"
+                      value={number(m.processingNanos / 1e6, 3)}
+                      unit=" ms"
+                    />
+                    <Metric
+                      label="JVM heap used"
+                      value={number(m.memoryBytes / 1048576, 1)}
+                      unit=" MB"
+                    />
+                    <Metric label="Active vehicles" value={m.active} />
+                    <Metric
+                      label="Routing CPU time"
+                      value={number(m.routeNanos / 1e6, 1)}
+                      unit=" ms"
+                    />
+                    <Metric
+                      label="Cooperative messages"
+                      value={number(m.messages)}
+                    />
+                  </>
+                )}
+              </div>
+              <div className="bottom-grid">
+                <Panel title="Runtime">
+                  <dl className="details diag">
+                    <dt>Engine mode</dt>
+                    <dd>Deterministic single thread</dd>
+                    <dt>Time step</dt>
+                    <dd>250 ms</dd>
+                    <dt>Simulation ticks</dt>
+                    <dd>{s?.tick ?? 0}</dd>
+                    <dt>Socket</dt>
+                    <dd className={connected ? "success" : "danger"}>
+                      {connected ? "Connected" : "Polling fallback"}
+                    </dd>
+                    <dt>Playback multiplier</dt>
+                    <dd>{state?.speed ?? 1}×</dd>
+                    <dt>Simulation horizon</dt>
+                    <dd>1800 s</dd>
+                    <dt>Weak components</dt>
+                    <dd>{state?.network.weakComponents ?? 0}</dd>
+                  </dl>
+                </Panel>
+                <Panel title="Vehicle conservation">
+                  <dl className="details diag">
+                    <dt>Requested</dt>
+                    <dd>{m?.requested ?? 0}</dd>
+                    <dt>Entered</dt>
+                    <dd>{m?.entered ?? 0}</dd>
+                    <dt>Exited</dt>
+                    <dd>{m?.exited ?? 0}</dd>
+                    <dt>Active</dt>
+                    <dd>{m?.active ?? 0}</dd>
+                    <dt>Pending</dt>
+                    <dd>{m?.pending ?? 0}</dd>
+                    <dt>Accounting</dt>
+                    <dd className="success">
+                      {m &&
+                      m.requested === m.entered + m.pending &&
+                      m.entered === m.exited + m.active
+                        ? "Balanced"
+                        : "Awaiting data"}
+                    </dd>
+                  </dl>
+                </Panel>
+              </div>
+            </>
+          )}
+          <footer>
+            FLOW Traffic Intelligence{" "}
+            <span>
+              Simulation environment · All traffic and performance observations
+              are generated by the local engine.
+            </span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

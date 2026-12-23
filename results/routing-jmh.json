@@ -1,0 +1,314 @@
+[
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "flow.RoutingBenchmark.astar",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Program Files\\Java\\jdk-24\\bin\\java.exe",
+        "jvmArgs" : [
+        ],
+        "jdkVersion" : "24.0.1",
+        "vmName" : "Java HotSpot(TM) 64-Bit Server VM",
+        "vmVersion" : "24.0.1+9-30",
+        "warmupIterations" : 2,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 3,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "size" : "5"
+        },
+        "primaryMetric" : {
+            "score" : 3.8124071900765766,
+            "scoreError" : 11.057088895382417,
+            "scoreConfidence" : [
+                -7.24468170530584,
+                14.869496085458994
+            ],
+            "scorePercentiles" : {
+                "0.0" : 3.140548322876827,
+                "50.0" : 3.9786817021885508,
+                "90.0" : 4.317991545164352,
+                "95.0" : 4.317991545164352,
+                "99.0" : 4.317991545164352,
+                "99.9" : 4.317991545164352,
+                "99.99" : 4.317991545164352,
+                "99.999" : 4.317991545164352,
+                "99.9999" : 4.317991545164352,
+                "100.0" : 4.317991545164352
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    3.140548322876827,
+                    3.9786817021885508,
+                    4.317991545164352
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "flow.RoutingBenchmark.astar",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Program Files\\Java\\jdk-24\\bin\\java.exe",
+        "jvmArgs" : [
+        ],
+        "jdkVersion" : "24.0.1",
+        "vmName" : "Java HotSpot(TM) 64-Bit Server VM",
+        "vmVersion" : "24.0.1+9-30",
+        "warmupIterations" : 2,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 3,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "size" : "20"
+        },
+        "primaryMetric" : {
+            "score" : 94.72656837716649,
+            "scoreError" : 57.382626714810115,
+            "scoreConfidence" : [
+                37.34394166235637,
+                152.1091950919766
+            ],
+            "scorePercentiles" : {
+                "0.0" : 92.37727021040975,
+                "50.0" : 93.50252336448598,
+                "90.0" : 98.29991155660377,
+                "95.0" : 98.29991155660377,
+                "99.0" : 98.29991155660377,
+                "99.9" : 98.29991155660377,
+                "99.99" : 98.29991155660377,
+                "99.999" : 98.29991155660377,
+                "99.9999" : 98.29991155660377,
+                "100.0" : 98.29991155660377
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    93.50252336448598,
+                    98.29991155660377,
+                    92.37727021040975
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "flow.RoutingBenchmark.astar",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Program Files\\Java\\jdk-24\\bin\\java.exe",
+        "jvmArgs" : [
+        ],
+        "jdkVersion" : "24.0.1",
+        "vmName" : "Java HotSpot(TM) 64-Bit Server VM",
+        "vmVersion" : "24.0.1+9-30",
+        "warmupIterations" : 2,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 3,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "size" : "40"
+        },
+        "primaryMetric" : {
+            "score" : 479.03540874957076,
+            "scoreError" : 283.19247724481147,
+            "scoreConfidence" : [
+                195.8429315047593,
+                762.2278859943822
+            ],
+            "scorePercentiles" : {
+                "0.0" : 465.47573221757324,
+                "50.0" : 475.6635629453682,
+                "90.0" : 495.96693108577097,
+                "95.0" : 495.96693108577097,
+                "99.0" : 495.96693108577097,
+                "99.9" : 495.96693108577097,
+                "99.99" : 495.96693108577097,
+                "99.999" : 495.96693108577097,
+                "99.9999" : 495.96693108577097,
+                "100.0" : 495.96693108577097
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    465.47573221757324,
+                    475.6635629453682,
+                    495.96693108577097
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "flow.RoutingBenchmark.dijkstra",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Program Files\\Java\\jdk-24\\bin\\java.exe",
+        "jvmArgs" : [
+        ],
+        "jdkVersion" : "24.0.1",
+        "vmName" : "Java HotSpot(TM) 64-Bit Server VM",
+        "vmVersion" : "24.0.1+9-30",
+        "warmupIterations" : 2,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 3,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "size" : "5"
+        },
+        "primaryMetric" : {
+            "score" : 2.4069097538900377,
+            "scoreError" : 0.5885795159208158,
+            "scoreConfidence" : [
+                1.8183302379692219,
+                2.9954892698108537
+            ],
+            "scorePercentiles" : {
+                "0.0" : 2.378141218554561,
+                "50.0" : 2.400797264054719,
+                "90.0" : 2.4417907790608346,
+                "95.0" : 2.4417907790608346,
+                "99.0" : 2.4417907790608346,
+                "99.9" : 2.4417907790608346,
+                "99.99" : 2.4417907790608346,
+                "99.999" : 2.4417907790608346,
+                "99.9999" : 2.4417907790608346,
+                "100.0" : 2.4417907790608346
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    2.378141218554561,
+                    2.4417907790608346,
+                    2.400797264054719
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "flow.RoutingBenchmark.dijkstra",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Program Files\\Java\\jdk-24\\bin\\java.exe",
+        "jvmArgs" : [
+        ],
+        "jdkVersion" : "24.0.1",
+        "vmName" : "Java HotSpot(TM) 64-Bit Server VM",
+        "vmVersion" : "24.0.1+9-30",
+        "warmupIterations" : 2,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 3,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "size" : "20"
+        },
+        "primaryMetric" : {
+            "score" : 88.25583291665157,
+            "scoreError" : 60.905318735150246,
+            "scoreConfidence" : [
+                27.350514181501325,
+                149.16115165180182
+            ],
+            "scorePercentiles" : {
+                "0.0" : 85.69781603288797,
+                "50.0" : 87.03734248718172,
+                "90.0" : 92.03234022988505,
+                "95.0" : 92.03234022988505,
+                "99.0" : 92.03234022988505,
+                "99.9" : 92.03234022988505,
+                "99.99" : 92.03234022988505,
+                "99.999" : 92.03234022988505,
+                "99.9999" : 92.03234022988505,
+                "100.0" : 92.03234022988505
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    85.69781603288797,
+                    92.03234022988505,
+                    87.03734248718172
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "flow.RoutingBenchmark.dijkstra",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Program Files\\Java\\jdk-24\\bin\\java.exe",
+        "jvmArgs" : [
+        ],
+        "jdkVersion" : "24.0.1",
+        "vmName" : "Java HotSpot(TM) 64-Bit Server VM",
+        "vmVersion" : "24.0.1+9-30",
+        "warmupIterations" : 2,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 3,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "size" : "40"
+        },
+        "primaryMetric" : {
+            "score" : 489.2142289685541,
+            "scoreError" : 648.1414088475287,
+            "scoreConfidence" : [
+                -158.92717987897464,
+                1137.355637816083
+            ],
+            "scorePercentiles" : {
+                "0.0" : 467.7127102803738,
+                "50.0" : 469.70910798122065,
+                "90.0" : 530.2208686440678,
+                "95.0" : 530.2208686440678,
+                "99.0" : 530.2208686440678,
+                "99.9" : 530.2208686440678,
+                "99.99" : 530.2208686440678,
+                "99.999" : 530.2208686440678,
+                "99.9999" : 530.2208686440678,
+                "100.0" : 530.2208686440678
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    530.2208686440678,
+                    467.7127102803738,
+                    469.70910798122065
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    }
+]
