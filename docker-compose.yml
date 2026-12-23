@@ -23,6 +23,8 @@ services:
       FLOW_DB_USER: flow
       FLOW_DB_PASSWORD: ${FLOW_DB_PASSWORD:?Set FLOW_DB_PASSWORD in .env}
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70"
+    volumes:
+      - flow-workspace:/app/data
     depends_on:
       database:
         condition: service_healthy
@@ -38,3 +40,4 @@ services:
     mem_limit: 256m
 volumes:
   flow-db:
+  flow-workspace:

@@ -1,5 +1,23 @@
 import { test, expect } from "@playwright/test";
 
+test.beforeEach(async ({ request }) => {
+  const result = await request.post("/api/reset", {
+    data: {
+      size: 3,
+      config: {
+        seed: 42,
+        demand: 1.5,
+        autonomy: 0,
+        strategy: "FIXED",
+        latency: 0.1,
+        communication: true,
+        platoonSize: 4,
+      },
+    },
+  });
+  expect(result.ok()).toBeTruthy();
+});
+
 test("selects a real scenario, changes live demand, inspects congestion, optimizes, compares and exports", async ({
   page,
 }) => {
@@ -34,7 +52,7 @@ test("selects a real scenario, changes live demand, inspects congestion, optimiz
   await expect(
     page.getByRole("button", { name: "Pause simulation" }),
   ).toBeVisible();
-  await page.getByLabel("Traffic demand value").fill("5");
+  await page.getByLabel("Traffic volume value").fill("18000");
   await page.getByRole("button", { name: "Apply demand live" }).click();
   await expect
     .poll(async () => {
@@ -124,5 +142,65 @@ test("selects a real scenario, changes live demand, inspects congestion, optimiz
       return (await r.json()).source;
     })
     .toBe("Saved scenario");
+  expect(errors).toEqual([]);
+});
+
+test("locks historical demand and compares a modified strategy", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const errors: string[] = [];
+  page.on("dialog", (dialog) => dialog.accept());
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Scenarios", exact: true }).click();
+  await page.getByRole("button", { name: /McBean Parkway.*AM/ }).click();
+  await expect(page.getByText("Historical measured traffic")).toBeVisible();
+  await page.getByRole("button", { name: "Load scenario" }).click();
+  await page.getByRole("heading", { name: "Network operations" }).waitFor();
+  const state = await (await page.request.get("/api/state")).json();
+  expect(state.config.demand * 3600).toBeCloseTo(5851);
+  await expect(
+    page
+      .locator(".traffic-terminal-label")
+      .getByText("McBean North", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Experiments", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: /Lock applied baseline|Replace locked baseline/,
+    })
+    .click();
+  await expect(page.getByText(/Baseline A · McBean Parkway/)).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Scenario strategy" })
+    .selectOption("ADAPTIVE");
+  await page
+    .getByLabel("Duration (seconds)", { exact: true })
+    .first()
+    .fill("120");
+  await page.getByLabel("Matched repetitions", { exact: true }).fill("2");
+  await page.getByRole("button", { name: "Run controlled comparison" }).click();
+  await expect(
+    page.getByText("4 completed trials", { exact: false }),
+  ).toBeVisible({ timeout: 30000 });
+  await expect(
+    page.getByText("Capacity-blocked entrants", { exact: false }).first(),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator(".pair-results")
+      .getByText("Network time with queues (s)", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Experiments", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Restore original configuration" })
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get("/api/state")).json()).config.strategy,
+    )
+    .toBe(state.config.strategy);
   expect(errors).toEqual([]);
 });

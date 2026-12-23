@@ -44,6 +44,89 @@ public class LiveService {
 
   public record PairRequest(Variant a, Variant b, int ticks, int trials, long seed) {}
 
+  public record Baseline(String id, String source, Scenario scenario) {}
+
+  public record BaselineRequest(int ticks, int trials, Simulation.Config config) {}
+
+  private Baseline baseline;
+
+  public synchronized Baseline baseline() {
+    return baseline;
+  }
+
+  public synchronized Baseline captureBaseline() {
+    var captured = new Baseline(UUID.randomUUID().toString(), source, scenario());
+    history.saveBaseline(captured);
+    baseline = captured;
+    return baseline;
+  }
+
+  public synchronized State restoreBaseline() {
+    if (baseline == null) throw new IllegalStateException("Capture a baseline first");
+    load(baseline.scenario());
+    source = baseline.source();
+    return state();
+  }
+
+  public synchronized Job compareBaseline(BaselineRequest request) {
+    if (baseline == null) throw new IllegalStateException("Capture a baseline first");
+    if (request.ticks() < 40
+        || request.ticks() > 2400
+        || request.trials() < 1
+        || request.trials() > 5)
+      throw new IllegalArgumentException("Comparison limits: 10–600 seconds, 1–5 trials");
+    var locked = baseline;
+    var original = locked.scenario();
+    var modified = scenario();
+    if (!original.junctions().equals(modified.junctions())
+        || !original.roads().equals(modified.roads())
+        || !Objects.equals(original.demandMovements(), modified.demandMovements())
+        || !Objects.equals(original.originLat(), modified.originLat())
+        || !Objects.equals(original.originLon(), modified.originLon()))
+      throw new IllegalArgumentException("Restore the baseline road network before comparing");
+    var a = original.config();
+    var b = request.config();
+    if (b == null
+        || a.demand() != b.demand()
+        || !a.peakMultiplier().equals(b.peakMultiplier())
+        || !a.peakStart().equals(b.peakStart())
+        || !a.peakDuration().equals(b.peakDuration()))
+      throw new IllegalArgumentException(
+          "Use the baseline traffic volume and peak profile for a controlled comparison");
+    validateLiveConfig(b);
+    if (a.demand() * Math.max(1, a.peakMultiplier()) > 5)
+      throw new IllegalArgumentException(
+          "Comparison demand including peak must be at most 5 vehicles/s");
+    var captured = network;
+    return submit(
+        () ->
+            Experiment.compare(
+                captured,
+                a,
+                original.incidents(),
+                captured,
+                b,
+                modified.incidents(),
+                request.ticks(),
+                request.trials(),
+                a.seed()),
+        Map.of(
+            "baseline",
+            locked,
+            "experiment",
+            new Scenario(
+                b,
+                modified.junctions(),
+                modified.roads(),
+                modified.originLat(),
+                modified.originLon(),
+                modified.incidents(),
+                modified.demandMovements()),
+            "request",
+            request),
+        captured);
+  }
+
   public record Job(
       String id,
       String status,
@@ -67,6 +150,7 @@ public class LiveService {
 
   LiveService(HistoryStore history) {
     this.history = history;
+    baseline = history.loadBaseline();
     for (var job : history.load()) jobs.put(job.id(), job);
   }
 
@@ -134,7 +218,8 @@ public class LiveService {
       List<Network.Road> roads,
       Double originLat,
       Double originLon,
-      List<Simulation.Incident> incidents) {}
+      List<Simulation.Incident> incidents,
+      List<Network.DemandMovement> demandMovements) {}
 
   public synchronized Scenario scenario() {
     return new Scenario(
@@ -143,7 +228,8 @@ public class LiveService {
         List.copyOf(network.roads.values()),
         network.originLat,
         network.originLon,
-        simulation.snapshot().incidents());
+        simulation.snapshot().incidents(),
+        network.demandMovements);
   }
 
   private void validateLiveConfig(Simulation.Config config) {
@@ -206,7 +292,11 @@ public class LiveService {
       throw new IllegalArgumentException("Invalid geographic origin");
     var graph =
         new Network(
-            scenario.junctions(), scenario.roads(), scenario.originLat(), scenario.originLon());
+            scenario.junctions(),
+            scenario.roads(),
+            scenario.originLat(),
+            scenario.originLon(),
+            scenario.demandMovements());
     var replacement = new Simulation(graph, scenario.config());
     for (var incident : scenario.incidents()) replacement.incident(incident);
     network = graph;
@@ -243,7 +333,12 @@ public class LiveService {
     var config = simulation.effectiveConfig();
     var incidents = simulation.snapshot().incidents();
     var graph =
-        new Network(network.junctions.values(), roads, network.originLat, network.originLon);
+        new Network(
+            network.junctions.values(),
+            roads,
+            network.originLat,
+            network.originLon,
+            network.demandMovements);
     var replacement = new Simulation(graph, config);
     for (var incident : incidents) replacement.incident(incident);
     network = graph;

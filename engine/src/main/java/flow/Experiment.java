@@ -25,18 +25,36 @@ public final class Experiment {
       int ticks,
       int trials,
       long seed) {
+    return compare(a, first, List.of(), b, second, List.of(), ticks, trials, seed);
+  }
+
+  public static List<Trial> compare(
+      Network a,
+      Simulation.Config first,
+      List<Simulation.Incident> incidentsA,
+      Network b,
+      Simulation.Config second,
+      List<Simulation.Incident> incidentsB,
+      int ticks,
+      int trials,
+      long seed) {
     if (ticks < 1 || ticks > 4800 || trials < 1 || trials > 5)
       throw new IllegalArgumentException("Experiment limits");
     var results = new ArrayList<Trial>();
     for (int i = 0; i < trials; i++) {
-      results.add(runVariant(a, first, ticks, seed + i, "A"));
-      results.add(runVariant(b, second, ticks, seed + i, "B"));
+      results.add(runVariant(a, first, incidentsA, ticks, seed + i, "A"));
+      results.add(runVariant(b, second, incidentsB, ticks, seed + i, "B"));
     }
     return List.copyOf(results);
   }
 
   private static Trial runVariant(
-      Network network, Simulation.Config config, int ticks, long seed, String variant) {
+      Network network,
+      Simulation.Config config,
+      List<Simulation.Incident> incidents,
+      int ticks,
+      long seed,
+      String variant) {
     var sim =
         new Simulation(
             network,
@@ -53,6 +71,7 @@ public final class Experiment {
                 config.peakStart(),
                 config.peakDuration(),
                 config.optimization()));
+    incidents.forEach(sim::incident);
     for (int t = 0; t < ticks; t++) {
       sim.step();
       if (t % 100 == 0) sim.assertInvariants();

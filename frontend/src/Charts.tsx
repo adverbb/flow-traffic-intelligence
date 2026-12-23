@@ -161,25 +161,126 @@ function PairedResults({ trials }: { trials: Trial[] }) {
     b = trials.filter((t) => t.variant === "B");
   const fields: [
     string,
-    (t: Trial) => number,
+    (t: Trial) => number | null | undefined,
     string,
     "lower" | "higher" | "neutral",
   ][] = [
-    ["Mean travel time", (t) => t.metrics.meanTravel, "s", "lower"],
-    ["Median travel time", (t) => t.metrics.medianTravel, "s", "lower"],
-    ["P95 travel time", (t) => t.metrics.p95Travel, "s", "lower"],
+    [
+      "Mean travel time",
+      (t) => (t.metrics.exited ? t.metrics.meanTravel : null),
+      "s",
+      "lower",
+    ],
+    [
+      "Median travel time",
+      (t) => (t.metrics.exited ? t.metrics.medianTravel : null),
+      "s",
+      "lower",
+    ],
+    [
+      "P95 travel time",
+      (t) => (t.metrics.exited ? t.metrics.p95Travel : null),
+      "s",
+      "lower",
+    ],
     ["Completed trips", (t) => t.metrics.exited, "", "higher"],
     ["Throughput", (t) => t.metrics.throughput, "veh/h", "higher"],
-    ["Mean stopped delay", (t) => t.metrics.meanDelay, "s", "lower"],
+    [
+      "Mean stopped delay",
+      (t) => (t.metrics.entered ? t.metrics.meanDelay : null),
+      "s",
+      "lower",
+    ],
     [
       "Mean vehicle speed",
-      (t) => (t.metrics.meanSpeed ?? 0) * 3.6,
+      (t) =>
+        t.metrics.entered && t.metrics.meanSpeed != null
+          ? t.metrics.meanSpeed * 3.6
+          : null,
       "km/h",
       "higher",
     ],
-    ["Peak road queue", (t) => t.metrics.maxQueue ?? 0, "veh", "lower"],
+    ["Peak road queue", (t) => t.metrics.maxQueue, "veh", "lower"],
+    [
+      "Peak network queue",
+      (t) => t.metrics.performance?.peakNetworkQueue,
+      "veh",
+      "lower",
+    ],
+    [
+      "Road-speed time loss",
+      (t) => t.metrics.performance?.speedDeficitVehicleHours,
+      "veh·h",
+      "lower",
+    ],
+    [
+      "Demand entry waiting",
+      (t) => t.metrics.performance?.pendingVehicleHours,
+      "veh·h",
+      "lower",
+    ],
     ["Congestion", (t) => t.metrics.congestionSeconds, "road·s", "lower"],
     ["Stops", (t) => t.metrics.stops, "", "lower"],
+    [
+      "Average road queue",
+      (t) => t.metrics.performance?.meanQueue,
+      "veh",
+      "lower",
+    ],
+    [
+      "Stopped vehicle time",
+      (t) => t.metrics.performance?.stoppedPercent,
+      "%",
+      "lower",
+    ],
+    [
+      "Stops per entrant",
+      (t) => t.metrics.performance?.stopsPerVehicle,
+      "",
+      "lower",
+    ],
+    [
+      "Vehicle-hours stopped",
+      (t) => t.metrics.performance?.congestionVehicleHours,
+      "veh·h",
+      "lower",
+    ],
+    [
+      "Vehicle-hours near idle",
+      (t) => t.metrics.performance?.idlingVehicleHours,
+      "veh·h",
+      "lower",
+    ],
+    [
+      "Nominal lane utilization",
+      (t) => t.metrics.performance?.laneUtilizationPercent,
+      "%",
+      "neutral",
+    ],
+    [
+      "Capacity-blocked entrants",
+      (t) => t.metrics.performance?.blockedEntrants,
+      "veh",
+      "lower",
+    ],
+    [
+      "Within-run travel time SD",
+      (t) => t.metrics.performance?.travelTimeSd,
+      "s",
+      "lower",
+    ],
+    [
+      "Trips >150% ideal travel time",
+      (t) => t.metrics.performance?.excessiveDelayPercent,
+      "%",
+      "lower",
+    ],
+    [
+      "Network time with queues",
+      (t) => t.metrics.performance?.networkCongestedSeconds,
+      "s",
+      "lower",
+    ],
     ["Hard braking", (t) => t.metrics.hardBrakes, "", "lower"],
     ["Longest stopped delay", (t) => t.metrics.maxWait, "s", "lower"],
     ["Active at end", (t) => t.metrics.active, "", "neutral"],
@@ -191,17 +292,21 @@ function PairedResults({ trials }: { trials: Trial[] }) {
       "lower",
     ],
   ];
-  const mean = (list: Trial[], f: (t: Trial) => number) =>
-    list.reduce((sum, t) => sum + f(t), 0) / Math.max(1, list.length);
+  const mean = (list: Trial[], f: (t: Trial) => number | null | undefined) => {
+    const values = list.map(f);
+    return values.length && values.every((v): v is number => v != null)
+      ? values.reduce((sum, v) => sum + v, 0) / values.length
+      : null;
+  };
   const sd = (list: Trial[]) =>
-    list.length < 2
+    list.length < 2 || list.some((t) => !t.metrics.exited)
       ? null
       : Math.sqrt(
           list.reduce(
             (sum, t) =>
               sum +
               (t.metrics.meanTravel -
-                mean(list, (x) => x.metrics.meanTravel)) **
+                mean(list, (x) => x.metrics.meanTravel)!) **
                 2,
             0,
           ) /
@@ -211,6 +316,50 @@ function PairedResults({ trials }: { trials: Trial[] }) {
     <div className="pair-results">
       <div className="result-info">
         A: {a.length} trials · B: {b.length} trials · matched seeds
+      </div>
+      <div className="pair-summary" aria-label="Key outcome comparisons">
+        {fields
+          .filter(([label]) =>
+            ["Mean stopped delay", "Throughput", "Peak network queue"].includes(
+              label,
+            ),
+          )
+          .map(([label, f, unit]) => {
+            const av = mean(a, f),
+              bv = mean(b, f),
+              max = Math.max(1, av ?? 0, bv ?? 0);
+            return (
+              <div className="pair-summary-item" key={label}>
+                <b>
+                  {label} ({unit})
+                </b>
+                {[
+                  ["A", av],
+                  ["B", bv],
+                ].map(([name, value]) => (
+                  <div className="pair-bar-row" key={String(name)}>
+                    <span>{name}</span>
+                    <div className="pair-bar-track">
+                      <div
+                        className={
+                          name === "A" ? "baseline-bar" : "experiment-bar"
+                        }
+                        style={{
+                          width:
+                            typeof value === "number"
+                              ? `${(value / max) * 100}%`
+                              : 0,
+                        }}
+                      />
+                    </div>
+                    <span>
+                      {typeof value === "number" ? number(value, 1) : "—"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
       </div>
       <div className="table-scroll">
         <table>
@@ -227,12 +376,12 @@ function PairedResults({ trials }: { trials: Trial[] }) {
             {fields.map(([label, f, unit, direction]) => {
               const av = mean(a, f),
                 bv = mean(b, f),
-                delta = bv - av,
+                delta = av == null || bv == null ? null : bv - av,
                 good =
                   direction === "higher"
-                    ? delta > 0
+                    ? delta != null && delta > 0
                     : direction === "lower"
-                      ? delta < 0
+                      ? delta != null && delta < 0
                       : false;
               return (
                 <tr key={label}>
@@ -240,22 +389,32 @@ function PairedResults({ trials }: { trials: Trial[] }) {
                     {label}
                     {unit ? " (" + unit + ")" : ""}
                   </td>
-                  <td>{number(av, 2)}</td>
-                  <td>{number(bv, 2)}</td>
+                  <td>{av == null ? "—" : number(av, 2)}</td>
+                  <td>{bv == null ? "—" : number(bv, 2)}</td>
                   <td>
-                    {delta > 0 ? "+" : ""}
-                    {number(delta, 2)}
+                    {delta == null
+                      ? "—"
+                      : (delta > 0 ? "+" : "") + number(delta, 2)}
                   </td>
                   <td
                     className={
-                      delta === 0 || direction === "neutral"
+                      delta == null || delta === 0 || direction === "neutral"
                         ? ""
                         : good
                           ? "success"
                           : "danger"
                     }
                   >
-                    {av ? number((delta / av) * 100, 1) + "%" : "—"}
+                    {av && delta != null
+                      ? `${delta > 0 ? "+" : ""}${number((delta / av) * 100, 1)}%`
+                      : "—"}
+                    {delta != null &&
+                      delta !== 0 &&
+                      direction !== "neutral" && (
+                        <small className="change-label">
+                          {good ? "Improved" : "Worse"}
+                        </small>
+                      )}
                   </td>
                 </tr>
               );

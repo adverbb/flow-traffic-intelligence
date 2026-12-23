@@ -48,6 +48,26 @@ public class FlowController {
     return service.editRoad(request);
   }
 
+  @GetMapping("/baseline")
+  public ResponseEntity<LiveService.Baseline> baseline() {
+    return ResponseEntity.ok(service.baseline());
+  }
+
+  @PostMapping("/baseline")
+  public LiveService.Baseline captureBaseline() {
+    return service.captureBaseline();
+  }
+
+  @PostMapping("/baseline/restore")
+  public LiveService.State restoreBaseline() {
+    return service.restoreBaseline();
+  }
+
+  @PostMapping("/baseline/compare")
+  public LiveService.Job compareBaseline(@RequestBody LiveService.BaselineRequest request) {
+    return service.compareBaseline(request);
+  }
+
   @PostMapping("/compare")
   public LiveService.Job compare(@RequestBody LiveService.PairRequest request) {
     return service.launchPair(request);

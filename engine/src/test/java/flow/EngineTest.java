@@ -6,6 +6,46 @@ import org.junit.jupiter.api.Test;
 
 class EngineTest {
   @Test
+  void historicalDemandAndPerformance() {
+    var graph = HistoricalIntersection.mcBeanValencia(false);
+    assertEquals(
+        5851, graph.demandMovements.stream().mapToInt(Network.DemandMovement::count).sum());
+    assertEquals(
+        7350,
+        HistoricalIntersection.mcBeanValencia(true).demandMovements.stream()
+            .mapToInt(Network.DemandMovement::count)
+            .sum());
+    var empty =
+        new Simulation(
+            graph, new Simulation.Config(42, 0, 0, Simulation.Strategy.FIXED, .1, true, 4));
+    empty.run(40);
+    var zero = empty.snapshot().metrics().performance();
+    assertNull(zero.stoppedPercent());
+    assertNull(zero.travelTimeSd());
+    assertEquals(0.0, zero.congestionVehicleHours());
+    var sim =
+        new Simulation(
+            graph,
+            new Simulation.Config(42, 5851.0 / 3600, 0, Simulation.Strategy.FIXED, .1, true, 4));
+    sim.run(1600);
+    sim.assertInvariants();
+    var m = sim.snapshot().metrics();
+    var performance = m.performance();
+    assertTrue(m.exited() > 0);
+    assertEquals(m.meanDelay() * m.entered() / 3600, performance.congestionVehicleHours(), 1e-9);
+    assertTrue(performance.idlingVehicleHours() <= performance.congestionVehicleHours());
+    assertTrue(performance.speedDeficitVehicleHours() >= 0);
+    assertTrue(performance.pendingVehicleHours() >= 0);
+    assertTrue(performance.peakNetworkQueue() >= performance.meanQueue());
+    assertTrue(performance.blockedEntrants() <= m.requested());
+    assertTrue(performance.stoppedPercent() >= 0 && performance.stoppedPercent() <= 100);
+    assertTrue(performance.networkCongestedSeconds() <= sim.time());
+    assertTrue(
+        performance.excessiveDelayPercent() >= 0 && performance.excessiveDelayPercent() <= 100);
+    assertEquals(performance, sim.snapshot().metrics().performance());
+  }
+
+  @Test
   void deterministicAndRouting() {
     EngineChecks.main(new String[0]);
   }

@@ -79,6 +79,9 @@ public final class Network {
     }
   }
 
+  public record DemandMovement(String from, String to, int count) {}
+
+  public final List<DemandMovement> demandMovements;
   public final Double originLat, originLon;
   public final int weakComponents;
   public final Map<String, Junction> junctions;
@@ -91,6 +94,15 @@ public final class Network {
 
   public Network(
       Collection<Junction> nodes, Collection<Road> links, Double originLat, Double originLon) {
+    this(nodes, links, originLat, originLon, List.of());
+  }
+
+  public Network(
+      Collection<Junction> nodes,
+      Collection<Road> links,
+      Double originLat,
+      Double originLon,
+      List<DemandMovement> movements) {
     this.originLat = originLat;
     this.originLon = originLon;
     var n = new LinkedHashMap<String, Junction>();
@@ -113,6 +125,16 @@ public final class Network {
     }
     out.replaceAll((k, v) -> List.copyOf(v));
     in.replaceAll((k, v) -> List.copyOf(v));
+    demandMovements = movements == null ? List.of() : List.copyOf(movements);
+    for (var movement : demandMovements) {
+      if (movement.count() <= 0
+          || !n.containsKey(movement.from())
+          || !n.containsKey(movement.to())
+          || movement.from().equals(movement.to())
+          || !n.get(movement.from()).terminal()
+          || !n.get(movement.to()).terminal())
+        throw new IllegalArgumentException("Invalid measured demand movement");
+    }
     junctions = Collections.unmodifiableMap(n);
     roads = Collections.unmodifiableMap(r);
     outgoing = Collections.unmodifiableMap(out);

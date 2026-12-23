@@ -170,6 +170,22 @@ public final class Simulation {
       Map<String, Double> candidateScores,
       String decision) {}
 
+  public record Performance(
+      Double meanQueue,
+      Double stoppedPercent,
+      Double stopsPerVehicle,
+      Double congestionVehicleHours,
+      Double idlingVehicleHours,
+      Double laneUtilizationPercent,
+      Long blockedEntrants,
+      Double travelTimeSd,
+      Double excessiveDelayPercent,
+      Map<String, Double> maximumApproachWait,
+      Double networkCongestedSeconds,
+      Double speedDeficitVehicleHours,
+      Double pendingVehicleHours,
+      Integer peakNetworkQueue) {}
+
   public record Metrics(
       long requested,
       long entered,
@@ -201,7 +217,8 @@ public final class Simulation {
       Long platoonFormations,
       Long platoonDissolutions,
       Long mergeRequests,
-      Long cooperativeMerges) {}
+      Long cooperativeMerges,
+      Performance performance) {}
 
   public record Event(double time, String type, String entity, String detail) {}
 
@@ -240,6 +257,7 @@ public final class Simulation {
     int mergeRequestedLane = -1;
     double mergeRequestTime = -1;
     double routeCost;
+    double freeFlow, approachWait;
     int expandedNodes;
     String routeReason = "Initial shortest path";
 
@@ -321,12 +339,25 @@ public final class Simulation {
   private final Map<String, double[]> groups = new TreeMap<>();
   private long tick, requested, entered, stops, brakes, messages, routeNanos, processingNanos;
   private double distance, delay, congestion, maxWait, demandCredit, vehicleSeconds;
-  private long totalProcessingNanos;
+  private long totalProcessingNanos, excessiveDelay;
+  private double queueSeconds,
+      idleSeconds,
+      networkCongestedSeconds,
+      speedDeficitSeconds,
+      pendingSeconds;
+  private int peakNetworkQueue;
+  private final Set<Long> blockedEntrants = new HashSet<>();
+  private final Map<String, Double> maximumApproachWait = new TreeMap<>();
+  private final Map<String, Double> freeFlowCache = new HashMap<>();
+  private final long totalCapacity, totalMovementCount;
 
   public Simulation(Network network, Config config) {
     this.network = Objects.requireNonNull(network);
     this.config = Objects.requireNonNull(config);
     this.router = new Router(network);
+    totalCapacity = network.roads.values().stream().mapToLong(Network.Road::capacity).sum();
+    totalMovementCount =
+        network.demandMovements.stream().mapToLong(Network.DemandMovement::count).sum();
     policy = config.optimization();
     minRoadSpeed = network.roads.values().stream().mapToDouble(Network.Road::speed).min().orElse(1);
     this.rng = new Random(config.seed());
@@ -534,7 +565,19 @@ public final class Simulation {
     while (demandCredit >= 1) {
       demandCredit--;
       String from, to;
-      if (terminalDemand) {
+      if (totalMovementCount > 0) {
+        long sample = rng.nextLong(totalMovementCount);
+        var movement = network.demandMovements.getLast();
+        for (var candidate : network.demandMovements) {
+          sample -= candidate.count();
+          if (sample < 0) {
+            movement = candidate;
+            break;
+          }
+        }
+        from = movement.from();
+        to = movement.to();
+      } else if (terminalDemand) {
         from = origins.get(rng.nextInt(origins.size()));
         var choices = destinations.stream().filter(n -> !n.equals(from)).toList();
         if (choices.isEmpty()) continue;
@@ -558,10 +601,20 @@ public final class Simulation {
       var roads = path.get().roads();
       int lane = entryLane(roads.get(0));
       if (lane < 0) {
+        if (!closed(roads.get(0))) blockedEntrants.add(d.id());
         pending.addLast(d);
         continue;
       }
       var v = new Vehicle(d, driver(d), roads, lane);
+      v.freeFlow =
+          freeFlowCache.computeIfAbsent(
+              d.from() + "\u0000" + d.to(),
+              key ->
+                  router
+                      .find(
+                          d.from(), d.to(), Router.Algorithm.DIJKSTRA, r -> r.length() / r.speed())
+                      .map(Router.Route::cost)
+                      .orElse(Double.POSITIVE_INFINITY));
       v.routeCost = path.get().cost();
       v.expandedNodes = path.get().expanded();
       lanes.get(roads.get(0)).get(lane).add(v);
@@ -871,6 +924,7 @@ public final class Simulation {
   public void step() {
     long start = System.nanoTime();
     spawn();
+    pendingSeconds += pending.size() * DT;
     signalUpdate();
     for (var r : network.roads.values()) changeLanes(r);
     var candidates = crossingCandidates();
@@ -978,12 +1032,16 @@ public final class Simulation {
           v.acceleration = (v.speed - oldSpeed) / DT;
           distance += move;
           vehicleSeconds += DT;
+          speedDeficitSeconds += Math.max(0, DT - move / r.speed());
           if (v.speed < 1) {
             v.waiting += DT;
+            v.approachWait += DT;
+            maximumApproachWait.merge(r.id(), v.approachWait, Math::max);
             delay += DT;
             roadDelay.merge(r.id(), DT, Double::sum);
             maxWait = Math.max(maxWait, v.waiting);
           }
+          if (v.speed < 0.5) idleSeconds += DT;
           if (v.speed < 0.5 && oldSpeed >= 0.5) stops++;
           if (v.acceleration < -3 && oldSpeed >= 1) {
             brakes++;
@@ -997,6 +1055,7 @@ public final class Simulation {
             if (finish) {
               double travel = time() + DT - v.demand.time();
               completed.add(travel);
+              if (travel > 1.5 * v.freeFlow) excessiveDelay++;
               var g = groups.computeIfAbsent(v.driver.name(), k -> new double[2]);
               g[0] += travel;
               g[1]++;
@@ -1008,6 +1067,7 @@ public final class Simulation {
               double residual = Math.max(0, v.position - r.length());
               transfers.add(new Transfer(v, next, target));
               v.index++;
+              v.approachWait = 0;
               v.lane = target;
               v.position = residual;
               v.speed = Math.min(v.speed, network.roads.get(next).speed());
@@ -1028,10 +1088,16 @@ public final class Simulation {
       lanes.get(transfer.road()).get(transfer.lane()).add(transfer.vehicle());
       roadStats.get(transfer.road()).entries++;
     }
+    int networkQueue = 0;
     for (var road : network.roads.values()) {
       var stats = roadStats.get(road.id());
-      stats.maxQueue = Math.max(stats.maxQueue, queue(road.id()));
+      int waiting = queue(road.id());
+      networkQueue += waiting;
+      stats.maxQueue = Math.max(stats.maxQueue, waiting);
     }
+    queueSeconds += networkQueue * DT;
+    peakNetworkQueue = Math.max(peakNetworkQueue, networkQueue);
+    if (networkQueue > 0) networkCongestedSeconds += DT;
     tick++;
     processingNanos = System.nanoTime() - start;
     totalProcessingNanos += processingNanos;
@@ -1223,7 +1289,30 @@ public final class Simulation {
             platoonFormations,
             platoonDissolutions,
             mergeRequests,
-            cooperativeMerges);
+            cooperativeMerges,
+            new Performance(
+                tick == 0 || network.roads.isEmpty()
+                    ? null
+                    : queueSeconds / time() / network.roads.size(),
+                vehicleSeconds == 0 ? null : 100 * delay / vehicleSeconds,
+                entered == 0 ? null : (double) stops / entered,
+                delay / 3600,
+                idleSeconds / 3600,
+                tick == 0 || totalCapacity == 0
+                    ? null
+                    : 100 * vehicleSeconds / time() / totalCapacity,
+                (long) blockedEntrants.size(),
+                completed.size() < 2
+                    ? null
+                    : Math.sqrt(
+                        completed.stream().mapToDouble(t -> (t - mean) * (t - mean)).sum()
+                            / (completed.size() - 1)),
+                completed.isEmpty() ? null : 100.0 * excessiveDelay / completed.size(),
+                Map.copyOf(maximumApproachWait),
+                networkCongestedSeconds,
+                speedDeficitSeconds / 3600,
+                pendingSeconds / 3600,
+                peakNetworkQueue));
     return new Snapshot(
         tick,
         time(),

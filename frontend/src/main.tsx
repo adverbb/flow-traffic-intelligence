@@ -42,6 +42,7 @@ import {
 } from "./types";
 import type {
   Config,
+  Baseline,
   CatalogEntry,
   Job,
   RingConfig,
@@ -184,9 +185,18 @@ function App() {
     }),
     [history, setHistory] = useState<Snapshot[]>([]);
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [page]);
   const [guideOpen, setGuideOpen] = useState(
     () => localStorage.getItem("flow-guide-dismissed") !== "yes",
   );
+  const [baseline, setBaseline] = useState<Baseline | null>(null);
+  useEffect(() => {
+    api<Baseline>("/baseline")
+      .then(setBaseline)
+      .catch(() => {});
+  }, []);
   const [job, setJob] = useState<Job | null>(null),
     [jobs, setJobs] = useState<Job[]>([]),
     [trials, setTrials] = useState(3),
@@ -411,7 +421,13 @@ function App() {
       )
     )
       return;
-    let draft = override;
+    const measuredDemand = entry.network.demandMovements?.reduce(
+      (sum, movement) => sum + movement.count,
+      0,
+    );
+    let draft = measuredDemand
+      ? { ...override, demand: measuredDemand / 3600, peakMultiplier: 1 }
+      : override;
     if (
       effectivePolicy(config).signalMode === "COORDINATED" &&
       entry.id !== "arterial"
@@ -423,7 +439,7 @@ function App() {
       )
         return;
       draft = {
-        ...config,
+        ...draft,
         optimization: { ...effectivePolicy(config), signalMode: "FIXED" },
       };
     }
@@ -456,6 +472,39 @@ function App() {
       setPage("Analytics");
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+  async function baselineAction(kind: "capture" | "restore" | "compare") {
+    setError("");
+    setBusy(true);
+    try {
+      if (kind === "capture") {
+        if (
+          baseline &&
+          !window.confirm(
+            "Replace the locked baseline with the current applied configuration?",
+          )
+        )
+          return;
+        setBaseline(await api<Baseline>("/baseline", {}));
+      } else if (kind === "restore") {
+        const result = await api<State>("/baseline/restore", {});
+        accept(result);
+        setConfig(result.config);
+      } else {
+        setJob(
+          await api<Job>("/baseline/compare", {
+            config,
+            ticks: duration * 4,
+            trials,
+          }),
+        );
+        setPage("Analytics");
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
   function compareOptimization(baseline: Config) {
@@ -554,10 +603,26 @@ function App() {
         "messages",
         "maxWait",
       ] as const;
+      const performanceKeys = [
+        "meanQueue",
+        "stoppedPercent",
+        "stopsPerVehicle",
+        "congestionVehicleHours",
+        "idlingVehicleHours",
+        "laneUtilizationPercent",
+        "blockedEntrants",
+        "travelTimeSd",
+        "excessiveDelayPercent",
+        "networkCongestedSeconds",
+        "speedDeficitVehicleHours",
+        "pendingVehicleHours",
+        "peakNetworkQueue",
+      ] as const;
       download(
         "flow-experiment-" + job.id + ".csv",
         [
-          "seed,variant,strategy,autonomy,demand,ticks," + keys.join(","),
+          "seed,variant,strategy,autonomy,demand,ticks," +
+            [...keys, ...performanceKeys].join(","),
           ...job.trials.map((t) =>
             [
               t.seed,
@@ -567,6 +632,7 @@ function App() {
               t.demand ?? "",
               t.ticks,
               ...keys.map((k) => t.metrics[k]),
+              ...performanceKeys.map((k) => t.metrics.performance?.[k] ?? ""),
             ].join(","),
           ),
         ].join("\n"),
@@ -576,6 +642,14 @@ function App() {
   }
   const s = snapshot,
     m = s?.metrics;
+  const historicalProfile = state?.network.demandMovements?.length
+    ? catalog.find(
+        (entry) =>
+          entry.id.startsWith("mcbean-valencia-") &&
+          JSON.stringify(entry.network?.demandMovements) ===
+            JSON.stringify(state.network.demandMovements),
+      )
+    : undefined;
   const road =
     selected?.kind === "road" ? state?.network.roads[selected.id] : undefined;
   const rv = road ? s?.roads.find((r) => r.id === road.id) : undefined;
@@ -734,7 +808,12 @@ function App() {
           </div>
           <div className="top-actions">
             <span className="tag">
-              <Database size={13} /> SIMULATED DATA
+              <Database size={13} />{" "}
+              {historicalProfile
+                ? "HISTORICAL DEMAND · SIMULATED"
+                : state?.network.demandMovements?.length
+                  ? "WEIGHTED DEMAND · SIMULATED"
+                  : "SIMULATED DATA"}
             </span>
             <button className="ghost" onClick={() => setPage("Scenarios")}>
               <Plus size={16} /> New scenario
@@ -802,6 +881,29 @@ function App() {
               </button>
             </div>
           )}
+          {page === "Operations" &&
+            historicalProfile &&
+            state?.network.demandMovements && (
+              <div className="result-info">
+                <b>Historical measured demand</b> ·{" "}
+                {number(
+                  state.network.demandMovements.reduce(
+                    (sum, movement) => sum + movement.count,
+                    0,
+                  ),
+                )}{" "}
+                recorded veh/h · {number((state?.config.demand ?? 0) * 3600)}{" "}
+                configured veh/h · April 11, 2017 · OSM-derived geometry ·
+                modeled signal timing and driving.{" "}
+                <a
+                  href="https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=67"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View source
+                </a>
+              </div>
+            )}
           {page === "Scenarios" && (
             <ScenarioLibrary
               catalog={catalog}
@@ -1386,7 +1488,7 @@ function App() {
                         <dt>Seed</dt>
                         <dd>{state.config.seed}</dd>
                         <dt>Demand</dt>
-                        <dd>{state.config.demand} veh/s</dd>
+                        <dd>{number(state.config.demand * 3600)} veh/h</dd>
                         <dt>AV adoption</dt>
                         <dd>{number(state.config.autonomy * 100)}%</dd>
                         <dt>Incidents</dt>
@@ -1502,12 +1604,114 @@ function App() {
           {page === "Experiments" && (
             <div className="experiment-grid">
               <Panel
+                title="Controlled baseline"
+                extra={
+                  <span className="tiny-tag">
+                    {baseline ? "LOCKED" : "NOT CAPTURED"}
+                  </span>
+                }
+              >
+                <div className="form-panel">
+                  <p className="panel-note">
+                    Capture the applied road network, demand, incidents and
+                    signal settings. Adjust the experiment settings below, then
+                    run matched-seed trials. Signal timing is modeled.
+                  </p>
+                  {baseline && (
+                    <div className="result-info">
+                      <b>Baseline A · {baseline.source}</b>
+                      <br />
+                      {number(baseline.scenario.config.demand * 3600)} veh/h ·{" "}
+                      {number(baseline.scenario.config.autonomy * 100)}%
+                      self-driving ·{" "}
+                      {effectivePolicy(baseline.scenario.config).signalMode} ·
+                      seed {baseline.scenario.config.seed}
+                      <br />
+                      {baseline.scenario.incidents.length} incidents ·{" "}
+                      {baseline.id.slice(0, 8)}
+                    </div>
+                  )}
+                  <div className="result-info">
+                    <b>Experiment B · current draft</b>
+                    <br />
+                    {number(config.demand * 3600)} veh/h ·{" "}
+                    {number(config.autonomy * 100)}% self-driving ·{" "}
+                    {effectivePolicy(config).signalMode}
+                  </div>
+                  <Field label="Duration (seconds)">
+                    <input
+                      type="number"
+                      min={10}
+                      max={600}
+                      value={duration}
+                      onChange={(e) => setDuration(+e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Matched repetitions">
+                    <input
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={trials}
+                      onChange={(e) => setTrials(+e.target.value)}
+                    />
+                  </Field>
+                  <button
+                    className="ghost full"
+                    disabled={busy || !state}
+                    onClick={() => baselineAction("capture")}
+                  >
+                    {baseline
+                      ? "Replace locked baseline"
+                      : "Lock applied baseline"}
+                  </button>
+                  <button
+                    className="ghost full"
+                    disabled={busy || !baseline}
+                    onClick={() => baselineAction("restore")}
+                  >
+                    Restore original configuration
+                  </button>
+                  {baseline &&
+                    (config.demand !== baseline.scenario.config.demand ||
+                      config.peakMultiplier !==
+                        baseline.scenario.config.peakMultiplier ||
+                      config.peakStart !== baseline.scenario.config.peakStart ||
+                      config.peakDuration !==
+                        baseline.scenario.config.peakDuration) && (
+                      <button
+                        className="ghost full"
+                        onClick={() =>
+                          setConfig({
+                            ...config,
+                            demand: baseline.scenario.config.demand,
+                            peakMultiplier:
+                              baseline.scenario.config.peakMultiplier,
+                            peakStart: baseline.scenario.config.peakStart,
+                            peakDuration: baseline.scenario.config.peakDuration,
+                          })
+                        }
+                      >
+                        Match baseline traffic demand
+                      </button>
+                    )}
+                  <button
+                    className="primary full"
+                    disabled={busy || !baseline || job?.status === "running"}
+                    onClick={() => baselineAction("compare")}
+                  >
+                    Run controlled comparison
+                  </button>
+                </div>
+              </Panel>
+              <Panel
                 title="Urban network scenario"
                 extra={<span className="tiny-tag">DETERMINISTIC</span>}
               >
                 <div className="form-panel">
                   <Field label="Strategy">
                     <select
+                      aria-label="Scenario strategy"
                       value={config.strategy}
                       onChange={(e) =>
                         setConfig({
@@ -1564,17 +1768,19 @@ function App() {
                   </button>
                   <Field
                     label={
-                      "Demand · " + config.demand.toFixed(2) + " vehicles/s"
+                      "Traffic volume · " +
+                      number(config.demand * 3600) +
+                      " vehicles/hour"
                     }
                   >
                     <input
                       type="range"
                       min="0"
-                      max="5"
-                      step=".25"
-                      value={config.demand}
+                      max="18000"
+                      step="900"
+                      value={Math.round(config.demand * 3600)}
                       onChange={(e) =>
-                        setConfig({ ...config, demand: +e.target.value })
+                        setConfig({ ...config, demand: +e.target.value / 3600 })
                       }
                     />
                   </Field>
@@ -2004,6 +2210,7 @@ function App() {
             <div className="analytics-grid">
               <Panel
                 title="Strategy comparison"
+                className="analytics-comparison"
                 extra={
                   <div className="inline">
                     <button
@@ -2036,6 +2243,36 @@ function App() {
                       completed trials · {job.trials[0].ticks / 4} simulated
                       seconds per trial
                     </div>
+                    {(() => {
+                      const configuration = job.configuration as
+                        | {
+                            baseline?: Baseline;
+                            experiment?: {
+                              config: Config;
+                              incidents: unknown[];
+                            };
+                          }
+                        | undefined;
+                      if (!configuration?.baseline || !configuration.experiment)
+                        return null;
+                      const original = configuration.baseline.scenario.config;
+                      const experiment = configuration.experiment.config;
+                      return (
+                        <div className="result-info">
+                          <b>
+                            {configuration.baseline.source} · modeled baseline
+                          </b>
+                          <br />A · {effectivePolicy(original).signalMode} ·{" "}
+                          {number(original.autonomy * 100)}% self-driving
+                          <br />B · {
+                            effectivePolicy(experiment).signalMode
+                          } · {number(experiment.autonomy * 100)}% self-driving
+                          <br />
+                          Shared demand {number(original.demand * 3600)} veh/h ·
+                          matched seeds starting at {original.seed}
+                        </div>
+                      );
+                    })()}
                     <Comparison trials={job.trials} />
                     <p className="panel-note">
                       Travel times include completed trips only; compare
@@ -2061,7 +2298,120 @@ function App() {
                 )}
               </Panel>
               <Panel
+                title="Current live simulation"
+                className="analytics-current"
+                extra={
+                  <span className="tiny-tag">{formatTime(s?.time ?? 0)}</span>
+                }
+              >
+                <div className="table-scroll">
+                  <table>
+                    <tbody>
+                      {[
+                        [
+                          "Average waiting (s / entrant)",
+                          m?.entered ? m.meanDelay : null,
+                        ],
+                        [
+                          "Average travel (s / completed trip)",
+                          m?.exited ? m.meanTravel : null,
+                        ],
+                        [
+                          "Median travel (s)",
+                          m?.exited ? m.medianTravel : null,
+                        ],
+                        [
+                          "95th percentile travel (s)",
+                          m?.exited ? m.p95Travel : null,
+                        ],
+                        [
+                          "Travel time sample SD (s)",
+                          m?.performance?.travelTimeSd,
+                        ],
+                        ["Throughput (veh/h)", m?.throughput],
+                        [
+                          "Average speed (km/h)",
+                          m?.meanSpeed == null ? null : m.meanSpeed * 3.6,
+                        ],
+                        ["Average road queue (veh)", m?.performance?.meanQueue],
+                        ["Peak road queue (veh)", m?.maxQueue],
+                        [
+                          "Peak network queue (veh)",
+                          m?.performance?.peakNetworkQueue,
+                        ],
+                        [
+                          "Road-speed time loss (veh·h)",
+                          m?.performance?.speedDeficitVehicleHours,
+                        ],
+                        [
+                          "Demand entry waiting (veh·h)",
+                          m?.performance?.pendingVehicleHours,
+                        ],
+                        [
+                          "Stopped vehicle time (%)",
+                          m?.performance?.stoppedPercent,
+                        ],
+                        ["Stops per entrant", m?.performance?.stopsPerVehicle],
+                        [
+                          "Stopped vehicle-hours",
+                          m?.performance?.congestionVehicleHours,
+                        ],
+                        [
+                          "Near-idle vehicle-hours",
+                          m?.performance?.idlingVehicleHours,
+                        ],
+                        [
+                          "Nominal lane utilization (%)",
+                          m?.performance?.laneUtilizationPercent,
+                        ],
+                        [
+                          "Capacity-blocked entrants",
+                          m?.performance?.blockedEntrants,
+                        ],
+                        [
+                          "Trips exceeding 150% of ideal time (%)",
+                          m?.performance?.excessiveDelayPercent,
+                        ],
+                        [
+                          "Network time with queues (s)",
+                          m?.performance?.networkCongestedSeconds,
+                        ],
+                      ].map(([label, value]) => (
+                        <tr key={String(label)}>
+                          <td>{label}</td>
+                          <td>
+                            {typeof value === "number" ? number(value, 2) : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="panel-note">
+                  Waiting is time below 1 m/s. Near-idle is below 0.5 m/s. Queue
+                  is averaged across directed roads and time. Trip times include
+                  entry waiting and completed journeys only.
+                </p>
+                <h3>Longest approach waits</h3>
+                <div className="table-scroll">
+                  <table>
+                    <tbody>
+                      {Object.entries(m?.performance?.maximumApproachWait ?? {})
+                        .sort((a, b) => b[1] - a[1])
+                        .slice(0, 8)
+                        .map(([road, wait]) => (
+                          <tr key={road}>
+                            <td>{road}</td>
+                            <td>{number(wait, 1)} s</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Panel>
+              <Panel
                 title="Experiment history"
+                className="analytics-history"
                 extra={<span className="tiny-tag">{jobs.length} RUNS</span>}
               >
                 <div className="history-list">
@@ -2069,7 +2419,14 @@ function App() {
                     jobs.map((j) => (
                       <button key={j.id} onClick={() => setJob(j)}>
                         <span>
-                          <b>{j.id.slice(0, 8)}</b>
+                          <b>
+                            {(
+                              j.configuration as
+                                | { baseline?: Baseline }
+                                | undefined
+                            )?.baseline?.source ??
+                              `Experiment ${j.id.slice(0, 8)}`}
+                          </b>
                           <small>
                             {j.trials.length} trials · {j.status}
                           </small>

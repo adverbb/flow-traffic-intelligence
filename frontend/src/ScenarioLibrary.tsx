@@ -200,6 +200,44 @@ export default function ScenarioLibrary({
             </span>
             <h3>{selected.name}</h3>
             <p className="panel-note">{selected.description}</p>
+            {selected.id.startsWith("mcbean-valencia-") && (
+              <div className="result-info">
+                <b>Historical measured traffic</b>
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Origin → destination</th>
+                        <th>veh/h</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selected.network?.demandMovements?.map((m) => (
+                        <tr key={m.from + m.to}>
+                          <td>
+                            {m.from} → {m.to}
+                          </td>
+                          <td>{m.count}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p>
+                  Directional left, through and right movements are weighted by
+                  the published peak-hour counts. Dedicated turn pockets,
+                  precise movement geometry, current signal timing and
+                  pedestrian behavior remain modeled or unavailable.
+                </p>
+                <a
+                  href="https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=67"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  City traffic study · pp. 67–68
+                </a>
+              </div>
+            )}
             <dl className="details">
               <dt>Phenomenon</dt>
               <dd>{selected.phenomenon}</dd>

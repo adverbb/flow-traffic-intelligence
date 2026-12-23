@@ -15,3 +15,9 @@ Third-party code
 Spring Boot, MapLibre GL JS, React, Lucide, PostgreSQL JDBC, JUnit, JMH,
 Playwright, TypeScript, Vite and their dependencies are distributed under
 their individual open-source licenses.
+
+The normalized coordinate and speed-tag observations in
+engine/src/main/java/flow/HistoricalIntersection.java are derived from
+OpenStreetMap and available under ODbL 1.0. The factual 2017 movement counts
+are transcribed from the City of Santa Clarita traffic study linked in
+`docs/PERFORMANCE_ANALYTICS.md`. FLOW software retains its MIT license.

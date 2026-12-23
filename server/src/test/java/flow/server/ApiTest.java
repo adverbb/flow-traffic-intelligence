@@ -15,6 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 class ApiTest {
   @LocalServerPort int port;
   @Autowired ObjectMapper mapper;
+  @Autowired HistoryStore history;
   private final HttpClient client = HttpClient.newHttpClient();
 
   private HttpResponse<String> get(String path) throws Exception {
@@ -32,6 +33,45 @@ class ApiTest {
                     body == null ? "" : mapper.writeValueAsString(body)))
             .build(),
         HttpResponse.BodyHandlers.ofString());
+  }
+
+  @Test
+  void lockedBaselineAndControlledComparison() throws Exception {
+    var original = new Simulation.Config(42, 1, 0, Simulation.Strategy.FIXED, .1, true, 4);
+    var changed = new Simulation.Config(7, 1, .5, Simulation.Strategy.ADAPTIVE, .1, true, 4);
+    assertEquals(
+        200,
+        post("/api/catalog", new LiveService.CatalogRequest("four-way", original)).statusCode());
+    var locked = post("/api/baseline", null);
+    assertEquals(200, locked.statusCode());
+    String id = mapper.readTree(locked.body()).get("id").asText();
+    assertEquals(id, history.loadBaseline().id());
+    assertEquals(original, history.loadBaseline().scenario().config());
+    assertEquals(200, post("/api/configure", changed).statusCode());
+    assertEquals(id, mapper.readTree(get("/api/baseline").body()).get("id").asText());
+    var differentDemand =
+        new Simulation.Config(7, 2, .5, Simulation.Strategy.ADAPTIVE, .1, true, 4);
+    assertEquals(
+        400,
+        post("/api/baseline/compare", new LiveService.BaselineRequest(40, 1, differentDemand))
+            .statusCode());
+    var started = post("/api/baseline/compare", new LiveService.BaselineRequest(40, 1, changed));
+    assertEquals(200, started.statusCode(), started.body());
+    String jobId = mapper.readTree(started.body()).get("id").asText();
+    for (int i = 0; i < 50; i++) {
+      var job = mapper.readTree(get("/api/experiments/" + jobId).body());
+      assertNotEquals("failed", job.get("status").asText(), job.toString());
+      if (job.get("status").asText().equals("complete")) {
+        assertEquals(42, job.get("trials").get(0).get("seed").asLong());
+        assertEquals(42, job.get("trials").get(1).get("seed").asLong());
+        var restored = post("/api/baseline/restore", null);
+        assertEquals(200, restored.statusCode());
+        assertEquals(0, mapper.readTree(restored.body()).get("config").get("autonomy").asDouble());
+        return;
+      }
+      Thread.sleep(100);
+    }
+    fail("Controlled experiment timed out");
   }
 
   @Test

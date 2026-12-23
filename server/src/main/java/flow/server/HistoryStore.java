@@ -22,6 +22,34 @@ public class HistoryStore {
     this.password = password;
   }
 
+  public void saveBaseline(LiveService.Baseline baseline) {
+    var directory = Path.of("data");
+    try {
+      Files.createDirectories(directory);
+      var temp = directory.resolve("locked-baseline.tmp");
+      Files.writeString(temp, mapper.writeValueAsString(baseline));
+      Files.move(
+          temp,
+          directory.resolve("locked-baseline.json"),
+          StandardCopyOption.ATOMIC_MOVE,
+          StandardCopyOption.REPLACE_EXISTING);
+    } catch (Exception e) {
+      throw new IllegalStateException("Could not save the locked baseline", e);
+    }
+  }
+
+  public LiveService.Baseline loadBaseline() {
+    var file = Path.of("data", "locked-baseline.json");
+    if (!Files.exists(file)) return null;
+    try {
+      return mapper.readValue(file.toFile(), LiveService.Baseline.class);
+    } catch (Exception e) {
+      org.slf4j.LoggerFactory.getLogger(HistoryStore.class)
+          .warn("Could not read the locked baseline; preserving the file", e);
+      return null;
+    }
+  }
+
   public void save(LiveService.Job job, Object request, flow.Network network) throws Exception {
     String json = mapper.writeValueAsString(job),
         config = mapper.writeValueAsString(request),

@@ -178,14 +178,14 @@ export default function QuickControls({
       <div className="quick-grid" hidden={!show}>
         <div>
           <RangeControl
-            label="Traffic demand"
-            value={draft.demand}
+            label="Traffic volume"
+            value={Math.round(draft.demand * 3600)}
             min={0}
-            max={Math.min(8, 8 / Math.max(1, draft.peakMultiplier))}
-            step={0.25}
-            unit="veh/s"
-            description="New vehicle requests per simulated second."
-            onChange={(demand) => onChange({ ...draft, demand })}
+            max={Math.floor(28800 / Math.max(1, draft.peakMultiplier))}
+            step={900}
+            unit="veh/h"
+            description="Requested arrivals per simulated hour. Higher volume can increase queues."
+            onChange={(volume) => onChange({ ...draft, demand: volume / 3600 })}
           />
           <button
             className="ghost full"

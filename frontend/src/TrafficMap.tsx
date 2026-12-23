@@ -696,6 +696,27 @@ export default function TrafficMap({
   }, [ready, network, geometry]);
 
   useEffect(() => {
+    if (!ready || !map.current || !layers.details) return;
+    const terminals = Object.values(network.junctions).filter(
+      (node) => node.terminal,
+    );
+    if (terminals.length > 16) return;
+    const markers = terminals.map((node) => {
+      const label = document.createElement("div");
+      label.className = "traffic-terminal-label";
+      label.textContent = node.id;
+      return new maplibregl.Marker({
+        element: label,
+        anchor: "bottom",
+        offset: [0, -9],
+      })
+        .setLngLat(point(network, node.x, node.y))
+        .addTo(map.current!);
+    });
+    return () => markers.forEach((marker) => marker.remove());
+  }, [ready, network, layers.details]);
+
+  useEffect(() => {
     if (!ready || !map.current) return;
     const m = map.current;
     setFeatures(

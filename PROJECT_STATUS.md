@@ -24,3 +24,10 @@
 - Rendered interpolation is a visual estimate between actual positions. Large network payload profiling and viewport-based aggregation are possible future optimizations.
 
 See [overhaul report](docs/OVERHAUL_REPORT.md), [original research methodology](docs/TECHNICAL_REPORT.md) and [architecture](docs/ARCHITECTURE.md).
+
+## Historical-demand and performance measurement milestone
+
+- Implemented McBean Parkway / Valencia Boulevard historical AM and PM turning movement profiles, simplified OpenStreetMap approach geometry, and transparent source details.
+- Added measured queue exposure, stopped vehicle-time, idle-time proxy, nominal utilization, distinct capacity-blocked demand, trip-time variability, excessive-delay share, and directional approach waiting.
+- Added explicitly captured, persistent, locked, restorable baseline configuration and matched-seed comparisons that reject changed demand/topology. Results and both configurations are archived in experiment history.
+- Remaining: calibrated geographic geometry, protected movement groups and actual timings, additional intersections, long-horizon warm-up/drain analysis, external measurement validation, physical crossing-time measurement and a credible emissions model.

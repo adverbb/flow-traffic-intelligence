@@ -124,6 +124,7 @@ export interface Junction {
   sourceWeight?: number;
 }
 export interface Network {
+  demandMovements?: { from: string; to: string; count: number }[];
   junctions: Record<string, Junction>;
   roads: Record<string, Road>;
   originLat: number | null;
@@ -165,7 +166,29 @@ export interface Incident {
   severity: number;
   closed: boolean;
 }
+export interface Performance {
+  meanQueue: number | null;
+  stoppedPercent: number | null;
+  stopsPerVehicle: number | null;
+  congestionVehicleHours: number;
+  idlingVehicleHours: number;
+  laneUtilizationPercent: number | null;
+  blockedEntrants: number;
+  travelTimeSd: number | null;
+  excessiveDelayPercent: number | null;
+  maximumApproachWait: Record<string, number>;
+  networkCongestedSeconds: number;
+  speedDeficitVehicleHours?: number | null;
+  pendingVehicleHours?: number | null;
+  peakNetworkQueue?: number | null;
+}
+export interface Baseline {
+  id: string;
+  source: string;
+  scenario: { config: Config; incidents: Incident[] };
+}
 export interface Metrics {
+  performance?: Performance | null;
   requested: number;
   entered: number;
   exited: number;

@@ -1,0 +1,1254 @@
+{
+  "id": "9f955e8f-3deb-4ebb-8180-1745aba0396f",
+  "status": "complete",
+  "trials": [
+    {
+      "seed": 42,
+      "strategy": "FIXED",
+      "autonomy": 0,
+      "ticks": 2400,
+      "metrics": {
+        "requested": 975,
+        "entered": 954,
+        "exited": 376,
+        "active": 578,
+        "pending": 21,
+        "meanTravel": 204.69281914893617,
+        "medianTravel": 201,
+        "p95Travel": 367.75,
+        "throughput": 2256,
+        "meanDelay": 161.20361635220127,
+        "stops": 4478,
+        "hardBrakes": 5633,
+        "distance": 216268.54546641352,
+        "congestionSeconds": 2519,
+        "routeNanos": 5601700,
+        "processingNanos": 193500,
+        "memoryBytes": 184636568,
+        "messages": 0,
+        "maxWait": 390.5,
+        "groupTravel": {
+          "HUMAN": 203.44444444444446,
+          "CONSERVATIVE": 227.87058823529412,
+          "AGGRESSIVE": 184.3154761904762
+        },
+        "roadDelay": {
+          "McBean / Valencia > Valencia East": 33.25,
+          "Valencia West > McBean / Valencia": 30862,
+          "McBean / Valencia > McBean South": 34.5,
+          "McBean / Valencia > Valencia West": 67.75,
+          "McBean South > McBean / Valencia": 35801.25,
+          "McBean / Valencia > McBean North": 46.75,
+          "McBean North > McBean / Valencia": 50208.5,
+          "Valencia East > McBean / Valencia": 36734.25
+        },
+        "travelHistogram": {
+          "0–60": 20,
+          "60–120": 69,
+          "120–180": 75,
+          "180–240": 77,
+          "240–300": 59,
+          "300–360": 51,
+          "360–420": 17,
+          "420–480": 8,
+          "480–540": 0,
+          "540–600": 0,
+          "600+": 0
+        },
+        "meanSpeed": 1.1549583274241753,
+        "maxQueue": 178,
+        "totalProcessingNanos": 216749100,
+        "signalChanges": 30,
+        "reroutes": 0,
+        "platoonFormations": 0,
+        "platoonDissolutions": 0,
+        "mergeRequests": 0,
+        "cooperativeMerges": 0,
+        "performance": {
+          "meanQueue": 32.02739583333334,
+          "stoppedPercent": 82.12891967920278,
+          "stopsPerVehicle": 4.69392033542977,
+          "congestionVehicleHours": 42.71895833333333,
+          "idlingVehicleHours": 40.80645833333333,
+          "laneUtilizationPercent": 29.950775751759437,
+          "blockedEntrants": 34,
+          "travelTimeSd": 99.43630149479887,
+          "excessiveDelayPercent": 99.20212765957447,
+          "maximumApproachWait": {
+            "Valencia East > McBean / Valencia": 363.5,
+            "McBean / Valencia > Valencia West": 5.5,
+            "McBean / Valencia > McBean South": 3,
+            "Valencia West > McBean / Valencia": 333.25,
+            "McBean South > McBean / Valencia": 351.25,
+            "McBean / Valencia > McBean North": 4.25,
+            "McBean North > McBean / Valencia": 390.5,
+            "McBean / Valencia > Valencia East": 3.25
+          },
+          "networkCongestedSeconds": 596.75,
+          "speedDeficitVehicleHours": 49.09810923161165,
+          "pendingVehicleHours": 0.32979166666666665,
+          "peakNetworkQueue": 515
+        }
+      },
+      "variant": "A",
+      "demand": 1.6252777777777778
+    },
+    {
+      "seed": 42,
+      "strategy": "ADAPTIVE",
+      "autonomy": 0.5,
+      "ticks": 2400,
+      "metrics": {
+        "requested": 975,
+        "entered": 948,
+        "exited": 352,
+        "active": 596,
+        "pending": 27,
+        "meanTravel": 206.99289772727272,
+        "medianTravel": 206.25,
+        "p95Travel": 371.25,
+        "throughput": 2112,
+        "meanDelay": 168.96729957805908,
+        "stops": 5586,
+        "hardBrakes": 3805,
+        "distance": 208849.28530606566,
+        "congestionSeconds": 2459,
+        "routeNanos": 6961200,
+        "processingNanos": 320100,
+        "memoryBytes": 117864816,
+        "messages": 0,
+        "maxWait": 416,
+        "groupTravel": {
+          "AGGRESSIVE": 205.0681818181818,
+          "CONSERVATIVE": 236.92763157894737,
+          "HUMAN": 206.30238095238096,
+          "AUTONOMOUS": 201.05151515151516
+        },
+        "roadDelay": {
+          "McBean / Valencia > Valencia East": 19,
+          "Valencia West > McBean / Valencia": 38070,
+          "McBean / Valencia > McBean South": 24.25,
+          "McBean / Valencia > Valencia West": 49.25,
+          "McBean South > McBean / Valencia": 40178.75,
+          "McBean / Valencia > McBean North": 20.25,
+          "McBean North > McBean / Valencia": 43150.25,
+          "Valencia East > McBean / Valencia": 38669.25
+        },
+        "travelHistogram": {
+          "0–60": 23,
+          "60–120": 71,
+          "120–180": 56,
+          "180–240": 64,
+          "240–300": 57,
+          "300–360": 58,
+          "360–420": 21,
+          "420–480": 2,
+          "480–540": 0,
+          "540–600": 0,
+          "600+": 0
+        },
+        "meanSpeed": 1.0888455398422676,
+        "maxQueue": 158,
+        "totalProcessingNanos": 226686200,
+        "signalChanges": 70,
+        "reroutes": 0,
+        "platoonFormations": 0,
+        "platoonDissolutions": 0,
+        "mergeRequests": 0,
+        "cooperativeMerges": 0,
+        "performance": {
+          "meanQueue": 33.36114583333333,
+          "stoppedPercent": 83.51111528194862,
+          "stopsPerVehicle": 5.8924050632911396,
+          "congestionVehicleHours": 44.49472222222222,
+          "idlingVehicleHours": 42.343125,
+          "laneUtilizationPercent": 30.679462571976966,
+          "blockedEntrants": 39,
+          "travelTimeSd": 101.97006337184402,
+          "excessiveDelayPercent": 100,
+          "maximumApproachWait": {
+            "Valencia East > McBean / Valencia": 404.25,
+            "McBean / Valencia > Valencia West": 2.5,
+            "McBean / Valencia > McBean South": 2,
+            "Valencia West > McBean / Valencia": 416,
+            "McBean South > McBean / Valencia": 379.25,
+            "McBean / Valencia > McBean North": 2.25,
+            "McBean North > McBean / Valencia": 353,
+            "McBean / Valencia > Valencia East": 2
+          },
+          "networkCongestedSeconds": 596.75,
+          "speedDeficitVehicleHours": 50.46352002455882,
+          "pendingVehicleHours": 0.3975,
+          "peakNetworkQueue": 540
+        }
+      },
+      "variant": "B",
+      "demand": 1.6252777777777778
+    },
+    {
+      "seed": 43,
+      "strategy": "FIXED",
+      "autonomy": 0,
+      "ticks": 2400,
+      "metrics": {
+        "requested": 975,
+        "entered": 937,
+        "exited": 371,
+        "active": 566,
+        "pending": 38,
+        "meanTravel": 203.98517520215634,
+        "medianTravel": 193.5,
+        "p95Travel": 360.75,
+        "throughput": 2226,
+        "meanDelay": 163.68756670224118,
+        "stops": 4193,
+        "hardBrakes": 5415,
+        "distance": 207313.6523616895,
+        "congestionSeconds": 2539.5,
+        "routeNanos": 12786400,
+        "processingNanos": 198900,
+        "memoryBytes": 61334320,
+        "messages": 0,
+        "maxWait": 417,
+        "groupTravel": {
+          "HUMAN": 193.72261904761905,
+          "CONSERVATIVE": 227.92091836734693,
+          "AGGRESSIVE": 200.96031746031747
+        },
+        "roadDelay": {
+          "McBean / Valencia > Valencia East": 56.5,
+          "Valencia West > McBean / Valencia": 37770.5,
+          "McBean / Valencia > McBean South": 35.5,
+          "McBean / Valencia > Valencia West": 81.75,
+          "McBean South > McBean / Valencia": 34216.75,
+          "McBean / Valencia > McBean North": 26.5,
+          "McBean North > McBean / Valencia": 40942.25,
+          "Valencia East > McBean / Valencia": 40245.5
+        },
+        "travelHistogram": {
+          "0–60": 25,
+          "60–120": 69,
+          "120–180": 70,
+          "180–240": 66,
+          "240–300": 59,
+          "300–360": 63,
+          "360–420": 16,
+          "420–480": 3,
+          "480–540": 0,
+          "540–600": 0,
+          "600+": 0
+        },
+        "meanSpeed": 1.1161933065745784,
+        "maxQueue": 146,
+        "totalProcessingNanos": 221945400,
+        "signalChanges": 30,
+        "reroutes": 0,
+        "platoonFormations": 0,
+        "platoonDissolutions": 0,
+        "mergeRequests": 0,
+        "cooperativeMerges": 0,
+        "performance": {
+          "meanQueue": 31.941822916666666,
+          "stoppedPercent": 82.57846287205676,
+          "stopsPerVehicle": 4.474919957310566,
+          "congestionVehicleHours": 42.60423611111111,
+          "idlingVehicleHours": 40.80770833333333,
+          "laneUtilizationPercent": 29.707733525271912,
+          "blockedEntrants": 63,
+          "travelTimeSd": 99.87686565539038,
+          "excessiveDelayPercent": 98.92183288409703,
+          "maximumApproachWait": {
+            "Valencia East > McBean / Valencia": 371,
+            "McBean / Valencia > Valencia West": 6.25,
+            "McBean / Valencia > McBean South": 3,
+            "Valencia West > McBean / Valencia": 329.5,
+            "McBean South > McBean / Valencia": 347,
+            "McBean / Valencia > McBean North": 1.75,
+            "McBean North > McBean / Valencia": 416.5,
+            "McBean / Valencia > Valencia East": 5
+          },
+          "networkCongestedSeconds": 596.75,
+          "speedDeficitVehicleHours": 48.802237826211375,
+          "pendingVehicleHours": 0.8207638888888888,
+          "peakNetworkQueue": 512
+        }
+      },
+      "variant": "A",
+      "demand": 1.6252777777777778
+    },
+    {
+      "seed": 43,
+      "strategy": "ADAPTIVE",
+      "autonomy": 0.5,
+      "ticks": 2400,
+      "metrics": {
+        "requested": 975,
+        "entered": 941,
+        "exited": 346,
+        "active": 595,
+        "pending": 34,
+        "meanTravel": 207.26156069364163,
+        "medianTravel": 204.75,
+        "p95Travel": 374,
+        "throughput": 2076,
+        "meanDelay": 171.3865568544102,
+        "stops": 5532,
+        "hardBrakes": 3656,
+        "distance": 199709.3771456759,
+        "congestionSeconds": 2474.25,
+        "routeNanos": 10032200,
+        "processingNanos": 204100,
+        "memoryBytes": 178774832,
+        "messages": 0,
+        "maxWait": 407,
+        "groupTravel": {
+          "AGGRESSIVE": 204.22222222222223,
+          "CONSERVATIVE": 244.6768292682927,
+          "HUMAN": 202.5252525252525,
+          "AUTONOMOUS": 201.63970588235293
+        },
+        "roadDelay": {
+          "McBean / Valencia > Valencia East": 26.25,
+          "Valencia West > McBean / Valencia": 41575,
+          "McBean / Valencia > McBean South": 25.75,
+          "McBean / Valencia > Valencia West": 50.75,
+          "McBean South > McBean / Valencia": 40226.75,
+          "McBean / Valencia > McBean North": 24.5,
+          "McBean North > McBean / Valencia": 39888.75,
+          "Valencia East > McBean / Valencia": 39457
+        },
+        "travelHistogram": {
+          "0–60": 25,
+          "60–120": 56,
+          "120–180": 67,
+          "180–240": 63,
+          "240–300": 60,
+          "300–360": 52,
+          "360–420": 23,
+          "420–480": 0,
+          "480–540": 0,
+          "540–600": 0,
+          "600+": 0
+        },
+        "meanSpeed": 1.0383129747708861,
+        "maxQueue": 147,
+        "totalProcessingNanos": 231411800,
+        "signalChanges": 70,
+        "reroutes": 0,
+        "platoonFormations": 0,
+        "platoonDissolutions": 0,
+        "mergeRequests": 0,
+        "cooperativeMerges": 0,
+        "performance": {
+          "meanQueue": 33.58864583333333,
+          "stoppedPercent": 83.84867441942079,
+          "stopsPerVehicle": 5.878852284803401,
+          "congestionVehicleHours": 44.798541666666665,
+          "idlingVehicleHours": 42.663472222222225,
+          "laneUtilizationPercent": 30.76459532949456,
+          "blockedEntrants": 61,
+          "travelTimeSd": 100.46280519815188,
+          "excessiveDelayPercent": 99.71098265895954,
+          "maximumApproachWait": {
+            "Valencia East > McBean / Valencia": 371,
+            "McBean / Valencia > Valencia West": 3.5,
+            "McBean / Valencia > McBean South": 2.5,
+            "Valencia West > McBean / Valencia": 400.5,
+            "McBean South > McBean / Valencia": 407,
+            "McBean / Valencia > McBean North": 1.75,
+            "McBean North > McBean / Valencia": 406,
+            "McBean / Valencia > Valencia East": 1.75
+          },
+          "networkCongestedSeconds": 596.5,
+          "speedDeficitVehicleHours": 50.74084845328263,
+          "pendingVehicleHours": 0.6615277777777778,
+          "peakNetworkQueue": 538
+        }
+      },
+      "variant": "B",
+      "demand": 1.6252777777777778
+    },
+    {
+      "seed": 44,
+      "strategy": "FIXED",
+      "autonomy": 0,
+      "ticks": 2400,
+      "metrics": {
+        "requested": 975,
+        "entered": 912,
+        "exited": 373,
+        "active": 539,
+        "pending": 63,
+        "meanTravel": 206.36930294906165,
+        "medianTravel": 201.75,
+        "p95Travel": 367,
+        "throughput": 2238,
+        "meanDelay": 167.30674342105263,
+        "stops": 4236,
+        "hardBrakes": 5269,
+        "distance": 204553.33908969825,
+        "congestionSeconds": 2526,
+        "routeNanos": 22103800,
+        "processingNanos": 215100,
+        "memoryBytes": 146215000,
+        "messages": 0,
+        "maxWait": 383.75,
+        "groupTravel": {
+          "HUMAN": 191.69010416666666,
+          "CONSERVATIVE": 223.58163265306123,
+          "AGGRESSIVE": 220.00301204819277
+        },
+        "roadDelay": {
+          "McBean / Valencia > Valencia East": 45,
+          "Valencia West > McBean / Valencia": 35069.75,
+          "McBean / Valencia > McBean South": 30.5,
+          "McBean / Valencia > Valencia West": 82.75,
+          "McBean South > McBean / Valencia": 38762.25,
+          "McBean / Valencia > McBean North": 32.25,
+          "McBean North > McBean / Valencia": 33616.75,
+          "Valencia East > McBean / Valencia": 44944.5
+        },
+        "travelHistogram": {
+          "0–60": 18,
+          "60–120": 70,
+          "120–180": 64,
+          "180–240": 79,
+          "240–300": 61,
+          "300–360": 54,
+          "360–420": 25,
+          "420–480": 2,
+          "480–540": 0,
+          "540–600": 0,
+          "600+": 0
+        },
+        "meanSpeed": 1.1091139925537847,
+        "maxQueue": 142,
+        "totalProcessingNanos": 232888700,
+        "signalChanges": 30,
+        "reroutes": 0,
+        "platoonFormations": 0,
+        "platoonDissolutions": 0,
+        "mergeRequests": 0,
+        "cooperativeMerges": 0,
+        "performance": {
+          "meanQueue": 31.776510416666667,
+          "stoppedPercent": 82.73283287109709,
+          "stopsPerVehicle": 4.644736842105263,
+          "congestionVehicleHours": 42.384375,
+          "idlingVehicleHours": 40.59368055555556,
+          "laneUtilizationPercent": 29.499280230326296,
+          "blockedEntrants": 101,
+          "travelTimeSd": 99.44477165877299,
+          "excessiveDelayPercent": 98.92761394101876,
+          "maximumApproachWait": {
+            "Valencia East > McBean / Valencia": 383.75,
+            "McBean / Valencia > Valencia West": 4.25,
+            "McBean / Valencia > McBean South": 2.75,
+            "Valencia West > McBean / Valencia": 358,
+            "McBean South > McBean / Valencia": 378.5,
+            "McBean / Valencia > McBean North": 2,
+            "McBean North > McBean / Valencia": 383.5,
+            "McBean / Valencia > Valencia East": 3.25
+          },
+          "networkCongestedSeconds": 597.25,
+          "speedDeficitVehicleHours": 48.47994053611265,
+          "pendingVehicleHours": 1.5498611111111111,
+          "peakNetworkQueue": 488
+        }
+      },
+      "variant": "A",
+      "demand": 1.6252777777777778
+    },
+    {
+      "seed": 44,
+      "strategy": "ADAPTIVE",
+      "autonomy": 0.5,
+      "ticks": 2400,
+      "metrics": {
+        "requested": 975,
+        "entered": 923,
+        "exited": 349,
+        "active": 574,
+        "pending": 52,
+        "meanTravel": 209.16260744985672,
+        "medianTravel": 200.75,
+        "p95Travel": 375.5,
+        "throughput": 2094,
+        "meanDelay": 173.6481581798483,
+        "stops": 5505,
+        "hardBrakes": 3489,
+        "distance": 196950.37816830512,
+        "congestionSeconds": 2483,
+        "routeNanos": 12557000,
+        "processingNanos": 205900,
+        "memoryBytes": 94893072,
+        "messages": 0,
+        "maxWait": 402.75,
+        "groupTravel": {
+          "AGGRESSIVE": 208.61904761904762,
+          "CONSERVATIVE": 232.97272727272727,
+          "HUMAN": 204.67528735632183,
+          "AUTONOMOUS": 203.73030303030302
+        },
+        "roadDelay": {
+          "McBean / Valencia > Valencia East": 26.75,
+          "Valencia West > McBean / Valencia": 40604.75,
+          "McBean / Valencia > McBean South": 20.5,
+          "McBean / Valencia > Valencia West": 62,
+          "McBean South > McBean / Valencia": 40422,
+          "McBean / Valencia > McBean North": 23,
+          "McBean North > McBean / Valencia": 39218.5,
+          "Valencia East > McBean / Valencia": 39899.75
+        },
+        "travelHistogram": {
+          "0–60": 24,
+          "60–120": 59,
+          "120–180": 64,
+          "180–240": 55,
+          "240–300": 73,
+          "300–360": 45,
+          "360–420": 26,
+          "420–480": 3,
+          "480–540": 0,
+          "540–600": 0,
+          "600+": 0
+        },
+        "meanSpeed": 1.0299028309503908,
+        "maxQueue": 144,
+        "totalProcessingNanos": 225651700,
+        "signalChanges": 70,
+        "reroutes": 0,
+        "platoonFormations": 0,
+        "platoonDissolutions": 0,
+        "mergeRequests": 0,
+        "cooperativeMerges": 0,
+        "performance": {
+          "meanQueue": 33.38125,
+          "stoppedPercent": 83.81298632028113,
+          "stopsPerVehicle": 5.964247020585049,
+          "congestionVehicleHours": 44.521458333333335,
+          "idlingVehicleHours": 42.36736111111111,
+          "laneUtilizationPercent": 30.587332053742802,
+          "blockedEntrants": 73,
+          "travelTimeSd": 102.32138852833056,
+          "excessiveDelayPercent": 100,
+          "maximumApproachWait": {
+            "Valencia East > McBean / Valencia": 371,
+            "McBean / Valencia > Valencia West": 3.75,
+            "McBean / Valencia > McBean South": 1.5,
+            "Valencia West > McBean / Valencia": 401,
+            "McBean South > McBean / Valencia": 402.75,
+            "McBean / Valencia > McBean North": 1.5,
+            "McBean North > McBean / Valencia": 392.25,
+            "McBean / Valencia > Valencia East": 2.25
+          },
+          "networkCongestedSeconds": 597.25,
+          "speedDeficitVehicleHours": 50.4719490745056,
+          "pendingVehicleHours": 0.9088194444444444,
+          "peakNetworkQueue": 518
+        }
+      },
+      "variant": "B",
+      "demand": 1.6252777777777778
+    }
+  ],
+  "error": null,
+  "configuration": {
+    "baseline": {
+      "id": "88eb9d25-c1f8-45dc-b153-eb0be0427b2a",
+      "source": "McBean Parkway × Valencia Boulevard · AM",
+      "scenario": {
+        "config": {
+          "seed": 42,
+          "demand": 1.6252777777777778,
+          "autonomy": 0,
+          "strategy": "FIXED",
+          "latency": 0.1,
+          "communication": true,
+          "platoonSize": 4,
+          "fixedGreenSeconds": 18,
+          "peakMultiplier": 1,
+          "peakStart": 60,
+          "peakDuration": 120,
+          "optimization": {
+            "signalMode": "FIXED",
+            "routingMode": "STATIC_TIME",
+            "algorithm": "ASTAR",
+            "cooperative": false,
+            "cooperativeMerging": false,
+            "minGreen": 7,
+            "maxGreen": 30,
+            "maxRed": 65,
+            "decisionInterval": 0.25,
+            "queueWeight": 1,
+            "congestionSensitivity": 1,
+            "rerouteInterval": 25,
+            "minimumImprovement": 0.15,
+            "avoidIncidents": true,
+            "cooperationParticipation": 1,
+            "reliability": 1,
+            "platoonDistance": 40,
+            "humanReactionScale": 1,
+            "autonomousReaction": 0.2,
+            "headwayScale": 1,
+            "mergeGap": 1,
+            "mergeRange": 20,
+            "progressionSpeed": 15
+          }
+        },
+        "junctions": [
+          {
+            "id": "McBean / Valencia",
+            "x": 0,
+            "y": 0,
+            "control": "SIGNAL",
+            "terminal": false,
+            "sourceWeight": 1
+          },
+          {
+            "id": "McBean South",
+            "x": 48.34766895966597,
+            "y": 138.31870199998278,
+            "control": "AUTO",
+            "terminal": true,
+            "sourceWeight": 1
+          },
+          {
+            "id": "McBean North",
+            "x": -107.8214089477268,
+            "y": -285.41980700009844,
+            "control": "AUTO",
+            "terminal": true,
+            "sourceWeight": 1
+          },
+          {
+            "id": "Valencia West",
+            "x": -175.7809018337941,
+            "y": 8.843199999665217,
+            "control": "AUTO",
+            "terminal": true,
+            "sourceWeight": 1
+          },
+          {
+            "id": "Valencia East",
+            "x": 131.8873347745021,
+            "y": 3.7694140000654386,
+            "control": "AUTO",
+            "terminal": true,
+            "sourceWeight": 1
+          }
+        ],
+        "roads": [
+          {
+            "id": "McBean South > McBean / Valencia",
+            "from": "McBean South",
+            "to": "McBean / Valencia",
+            "length": 146.6005958670085,
+            "speed": 20.1168,
+            "lanes": 7,
+            "shape": [
+              {
+                "x": 48.34766895966597,
+                "y": 138.31870199998278
+              },
+              {
+                "x": 40.02722293817733,
+                "y": 119.47163199965559
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ],
+            "priority": 1
+          },
+          {
+            "id": "McBean / Valencia > McBean South",
+            "from": "McBean / Valencia",
+            "to": "McBean South",
+            "length": 146.6005958670085,
+            "speed": 20.1168,
+            "lanes": 3,
+            "shape": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 40.02722293817733,
+                "y": 119.47163199965559
+              },
+              {
+                "x": 48.34766895966597,
+                "y": 138.31870199998278
+              }
+            ],
+            "priority": 1
+          },
+          {
+            "id": "McBean North > McBean / Valencia",
+            "from": "McBean North",
+            "to": "McBean / Valencia",
+            "length": 305.3789415082122,
+            "speed": 20.1168,
+            "lanes": 7,
+            "shape": [
+              {
+                "x": -107.8214089477268,
+                "y": -285.41980700009844
+              },
+              {
+                "x": -46.32725160218985,
+                "y": -140.8777029996483
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ],
+            "priority": 1
+          },
+          {
+            "id": "McBean / Valencia > McBean North",
+            "from": "McBean / Valencia",
+            "to": "McBean North",
+            "length": 305.3789415082122,
+            "speed": 20.1168,
+            "lanes": 3,
+            "shape": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": -46.32725160218985,
+                "y": -140.8777029996483
+              },
+              {
+                "x": -107.8214089477268,
+                "y": -285.41980700009844
+              }
+            ],
+            "priority": 1
+          },
+          {
+            "id": "Valencia West > McBean / Valencia",
+            "from": "Valencia West",
+            "to": "McBean / Valencia",
+            "length": 176.38380308560087,
+            "speed": 22.352,
+            "lanes": 6,
+            "shape": [
+              {
+                "x": -175.7809018337941,
+                "y": 8.843199999665217
+              },
+              {
+                "x": -110.90254541549609,
+                "y": -0.022108000258356242
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ],
+            "priority": 1
+          },
+          {
+            "id": "McBean / Valencia > Valencia West",
+            "from": "McBean / Valencia",
+            "to": "Valencia West",
+            "length": 176.38380308560087,
+            "speed": 22.352,
+            "lanes": 4,
+            "shape": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": -110.90254541549609,
+                "y": -0.022108000258356242
+              },
+              {
+                "x": -175.7809018337941,
+                "y": 8.843199999665217
+              }
+            ],
+            "priority": 1
+          },
+          {
+            "id": "Valencia East > McBean / Valencia",
+            "from": "Valencia East",
+            "to": "McBean / Valencia",
+            "length": 131.94118976205073,
+            "speed": 20.1168,
+            "lanes": 6,
+            "shape": [
+              {
+                "x": 131.8873347745021,
+                "y": 3.7694140000654386
+              },
+              {
+                "x": 0,
+                "y": 0
+              }
+            ],
+            "priority": 1
+          },
+          {
+            "id": "McBean / Valencia > Valencia East",
+            "from": "McBean / Valencia",
+            "to": "Valencia East",
+            "length": 131.94118976205073,
+            "speed": 20.1168,
+            "lanes": 3,
+            "shape": [
+              {
+                "x": 0,
+                "y": 0
+              },
+              {
+                "x": 131.8873347745021,
+                "y": 3.7694140000654386
+              }
+            ],
+            "priority": 1
+          }
+        ],
+        "originLat": 34.4131912,
+        "originLon": -118.55985795000001,
+        "incidents": [],
+        "demandMovements": [
+          {
+            "from": "McBean South",
+            "to": "Valencia West",
+            "count": 223
+          },
+          {
+            "from": "McBean South",
+            "to": "McBean North",
+            "count": 818
+          },
+          {
+            "from": "McBean South",
+            "to": "Valencia East",
+            "count": 348
+          },
+          {
+            "from": "McBean North",
+            "to": "Valencia East",
+            "count": 137
+          },
+          {
+            "from": "McBean North",
+            "to": "McBean South",
+            "count": 599
+          },
+          {
+            "from": "McBean North",
+            "to": "Valencia West",
+            "count": 772
+          },
+          {
+            "from": "Valencia West",
+            "to": "McBean North",
+            "count": 452
+          },
+          {
+            "from": "Valencia West",
+            "to": "Valencia East",
+            "count": 790
+          },
+          {
+            "from": "Valencia West",
+            "to": "McBean South",
+            "count": 123
+          },
+          {
+            "from": "Valencia East",
+            "to": "McBean South",
+            "count": 369
+          },
+          {
+            "from": "Valencia East",
+            "to": "Valencia West",
+            "count": 1169
+          },
+          {
+            "from": "Valencia East",
+            "to": "McBean North",
+            "count": 51
+          }
+        ]
+      }
+    },
+    "experiment": {
+      "config": {
+        "seed": 42,
+        "demand": 1.6252777777777778,
+        "autonomy": 0.5,
+        "strategy": "ADAPTIVE",
+        "latency": 0.1,
+        "communication": true,
+        "platoonSize": 4,
+        "fixedGreenSeconds": 18,
+        "peakMultiplier": 1,
+        "peakStart": 60,
+        "peakDuration": 120,
+        "optimization": {
+          "signalMode": "ADAPTIVE",
+          "routingMode": "STATIC_TIME",
+          "algorithm": "ASTAR",
+          "cooperative": false,
+          "cooperativeMerging": false,
+          "minGreen": 7,
+          "maxGreen": 30,
+          "maxRed": 65,
+          "decisionInterval": 0.25,
+          "queueWeight": 1,
+          "congestionSensitivity": 1,
+          "rerouteInterval": 25,
+          "minimumImprovement": 0.15,
+          "avoidIncidents": true,
+          "cooperationParticipation": 1,
+          "reliability": 1,
+          "platoonDistance": 40,
+          "humanReactionScale": 1,
+          "autonomousReaction": 0.2,
+          "headwayScale": 1,
+          "mergeGap": 1,
+          "mergeRange": 20,
+          "progressionSpeed": 15
+        }
+      },
+      "junctions": [
+        {
+          "id": "McBean / Valencia",
+          "x": 0,
+          "y": 0,
+          "control": "SIGNAL",
+          "terminal": false,
+          "sourceWeight": 1
+        },
+        {
+          "id": "McBean South",
+          "x": 48.34766895966597,
+          "y": 138.31870199998278,
+          "control": "AUTO",
+          "terminal": true,
+          "sourceWeight": 1
+        },
+        {
+          "id": "McBean North",
+          "x": -107.8214089477268,
+          "y": -285.41980700009844,
+          "control": "AUTO",
+          "terminal": true,
+          "sourceWeight": 1
+        },
+        {
+          "id": "Valencia West",
+          "x": -175.7809018337941,
+          "y": 8.843199999665217,
+          "control": "AUTO",
+          "terminal": true,
+          "sourceWeight": 1
+        },
+        {
+          "id": "Valencia East",
+          "x": 131.8873347745021,
+          "y": 3.7694140000654386,
+          "control": "AUTO",
+          "terminal": true,
+          "sourceWeight": 1
+        }
+      ],
+      "roads": [
+        {
+          "id": "McBean South > McBean / Valencia",
+          "from": "McBean South",
+          "to": "McBean / Valencia",
+          "length": 146.6005958670085,
+          "speed": 20.1168,
+          "lanes": 7,
+          "shape": [
+            {
+              "x": 48.34766895966597,
+              "y": 138.31870199998278
+            },
+            {
+              "x": 40.02722293817733,
+              "y": 119.47163199965559
+            },
+            {
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "priority": 1
+        },
+        {
+          "id": "McBean / Valencia > McBean South",
+          "from": "McBean / Valencia",
+          "to": "McBean South",
+          "length": 146.6005958670085,
+          "speed": 20.1168,
+          "lanes": 3,
+          "shape": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 40.02722293817733,
+              "y": 119.47163199965559
+            },
+            {
+              "x": 48.34766895966597,
+              "y": 138.31870199998278
+            }
+          ],
+          "priority": 1
+        },
+        {
+          "id": "McBean North > McBean / Valencia",
+          "from": "McBean North",
+          "to": "McBean / Valencia",
+          "length": 305.3789415082122,
+          "speed": 20.1168,
+          "lanes": 7,
+          "shape": [
+            {
+              "x": -107.8214089477268,
+              "y": -285.41980700009844
+            },
+            {
+              "x": -46.32725160218985,
+              "y": -140.8777029996483
+            },
+            {
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "priority": 1
+        },
+        {
+          "id": "McBean / Valencia > McBean North",
+          "from": "McBean / Valencia",
+          "to": "McBean North",
+          "length": 305.3789415082122,
+          "speed": 20.1168,
+          "lanes": 3,
+          "shape": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": -46.32725160218985,
+              "y": -140.8777029996483
+            },
+            {
+              "x": -107.8214089477268,
+              "y": -285.41980700009844
+            }
+          ],
+          "priority": 1
+        },
+        {
+          "id": "Valencia West > McBean / Valencia",
+          "from": "Valencia West",
+          "to": "McBean / Valencia",
+          "length": 176.38380308560087,
+          "speed": 22.352,
+          "lanes": 6,
+          "shape": [
+            {
+              "x": -175.7809018337941,
+              "y": 8.843199999665217
+            },
+            {
+              "x": -110.90254541549609,
+              "y": -0.022108000258356242
+            },
+            {
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "priority": 1
+        },
+        {
+          "id": "McBean / Valencia > Valencia West",
+          "from": "McBean / Valencia",
+          "to": "Valencia West",
+          "length": 176.38380308560087,
+          "speed": 22.352,
+          "lanes": 4,
+          "shape": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": -110.90254541549609,
+              "y": -0.022108000258356242
+            },
+            {
+              "x": -175.7809018337941,
+              "y": 8.843199999665217
+            }
+          ],
+          "priority": 1
+        },
+        {
+          "id": "Valencia East > McBean / Valencia",
+          "from": "Valencia East",
+          "to": "McBean / Valencia",
+          "length": 131.94118976205073,
+          "speed": 20.1168,
+          "lanes": 6,
+          "shape": [
+            {
+              "x": 131.8873347745021,
+              "y": 3.7694140000654386
+            },
+            {
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "priority": 1
+        },
+        {
+          "id": "McBean / Valencia > Valencia East",
+          "from": "McBean / Valencia",
+          "to": "Valencia East",
+          "length": 131.94118976205073,
+          "speed": 20.1168,
+          "lanes": 3,
+          "shape": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 131.8873347745021,
+              "y": 3.7694140000654386
+            }
+          ],
+          "priority": 1
+        }
+      ],
+      "originLat": 34.4131912,
+      "originLon": -118.55985795000001,
+      "incidents": [],
+      "demandMovements": [
+        {
+          "from": "McBean South",
+          "to": "Valencia West",
+          "count": 223
+        },
+        {
+          "from": "McBean South",
+          "to": "McBean North",
+          "count": 818
+        },
+        {
+          "from": "McBean South",
+          "to": "Valencia East",
+          "count": 348
+        },
+        {
+          "from": "McBean North",
+          "to": "Valencia East",
+          "count": 137
+        },
+        {
+          "from": "McBean North",
+          "to": "McBean South",
+          "count": 599
+        },
+        {
+          "from": "McBean North",
+          "to": "Valencia West",
+          "count": 772
+        },
+        {
+          "from": "Valencia West",
+          "to": "McBean North",
+          "count": 452
+        },
+        {
+          "from": "Valencia West",
+          "to": "Valencia East",
+          "count": 790
+        },
+        {
+          "from": "Valencia West",
+          "to": "McBean South",
+          "count": 123
+        },
+        {
+          "from": "Valencia East",
+          "to": "McBean South",
+          "count": 369
+        },
+        {
+          "from": "Valencia East",
+          "to": "Valencia West",
+          "count": 1169
+        },
+        {
+          "from": "Valencia East",
+          "to": "McBean North",
+          "count": 51
+        }
+      ]
+    },
+    "request": {
+      "ticks": 2400,
+      "trials": 3,
+      "config": {
+        "seed": 42,
+        "demand": 1.6252777777777778,
+        "autonomy": 0.5,
+        "strategy": "ADAPTIVE",
+        "latency": 0.1,
+        "communication": true,
+        "platoonSize": 4,
+        "fixedGreenSeconds": 18,
+        "peakMultiplier": 1,
+        "peakStart": 60,
+        "peakDuration": 120,
+        "optimization": {
+          "signalMode": "ADAPTIVE",
+          "routingMode": "STATIC_TIME",
+          "algorithm": "ASTAR",
+          "cooperative": false,
+          "cooperativeMerging": false,
+          "minGreen": 7,
+          "maxGreen": 30,
+          "maxRed": 65,
+          "decisionInterval": 0.25,
+          "queueWeight": 1,
+          "congestionSensitivity": 1,
+          "rerouteInterval": 25,
+          "minimumImprovement": 0.15,
+          "avoidIncidents": true,
+          "cooperationParticipation": 1,
+          "reliability": 1,
+          "platoonDistance": 40,
+          "humanReactionScale": 1,
+          "autonomousReaction": 0.2,
+          "headwayScale": 1,
+          "mergeGap": 1,
+          "mergeRange": 20,
+          "progressionSpeed": 15
+        }
+      }
+    }
+  }
+}

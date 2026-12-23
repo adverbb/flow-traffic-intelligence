@@ -17,6 +17,26 @@ public final class ScenarioCatalog {
   private static final List<Entry> ENTRIES =
       List.of(
           new Entry(
+              "mcbean-valencia-am",
+              "McBean Parkway × Valencia Boulevard · AM",
+              "Santa Clarita",
+              "Historical turning counts, April 11, 2017, 7:30–8:30 AM. 5,851 vehicles/hour"
+                  + " (non-U-turn movements). Simplified OSM-derived geometry, posted speed tags"
+                  + " and observed lane-group totals; signal timing is modeled.",
+              "Historical demand · modeled signal baseline",
+              "Advanced",
+              HistoricalIntersection.mcBeanValencia(false)),
+          new Entry(
+              "mcbean-valencia-pm",
+              "McBean Parkway × Valencia Boulevard · PM",
+              "Santa Clarita",
+              "Historical turning counts, April 11, 2017, 4:45–5:45 PM. 7,350 vehicles/hour"
+                  + " (non-U-turn movements). Simplified OSM-derived geometry, posted speed tags"
+                  + " and observed lane-group totals; signal timing is modeled.",
+              "Historical demand · modeled signal baseline",
+              "Advanced",
+              HistoricalIntersection.mcBeanValencia(true)),
+          new Entry(
               "four-way",
               "Four-way signalized",
               "Intersections",
