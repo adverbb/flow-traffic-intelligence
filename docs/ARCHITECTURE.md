@@ -44,7 +44,7 @@ Base path /api. JSON request/response except OSM multipart. Validation errors re
 | POST /ring | ring configuration | trajectories and measured summary |
 | GET /actuator/health | — | service health |
 
-WebSocket /ws publishes JSON frames containing a snapshot, generation number and playback state approximately twice per real second when connected. A slow consumer can miss snapshots. History charts reflect the delivered samples, with no promise of every internal event. The client rejects stale generation frames, refreshes network metadata on generation changes, falls back to periodic HTTP if the socket disconnects and attempts reconnection.
+WebSocket /ws publishes JSON frames containing a snapshot, generation number and playback state up to ten times per real second when connected. A slow consumer can miss snapshots. History charts reflect the delivered samples, with no promise of every internal event. The frontend interpolates authoritative vehicle positions between snapshots at up to 60 visual frames per second (30 for larger active populations), with no extrapolation. Playback defaults to 1× and supports 0.25× to 16×. The service accumulates elapsed time to schedule fixed 250-ms simulation ticks evenly. The client rejects stale generation frames, refreshes network metadata on generation changes, falls back to periodic HTTP if the socket disconnects and attempts reconnection.
 
 ### Configuration constraints
 
@@ -73,3 +73,12 @@ Pressure-inspired signals, IDM, and MOBIL-inspired changing were chosen for inte
 
 ### ADR 6 — optional persistence
 A filesystem store enables local use without PostgreSQL. PostgreSQL/PostGIS supports durable historical records, JSON configuration and spatial bounds. The application does not require an external map tile service.
+
+
+### ADR 7 — independent optimization configuration
+
+The Optimization record is a strongly validated policy schema separate from the legacy strategy enum. Legacy constructors derive equivalent defaults so old experiments remain reproducible. Each new variant selects its own signal controller, routing cost, search algorithm and cooperation settings independently. The simulation remains the only authority for position and conflict-zone safety.
+
+A new supported controller should specify its required graph and vehicle inputs, validated settings, decision interval, conflict constraints, metrics and events. For example, `Optimization.standard(MAX_PRESSURE, DYNAMIC, ASTAR, true, false)` composes pressure control, dynamic routing and cooperative following with conventional lane changing. New policies are exposed through typed React controls, not arbitrary executable scripts. Test each policy in matched scenarios, including failure cases and invariants, before adding it to the workspace.
+
+Scenario catalog previews use the exact Network records used by the engine. Explicit terminal sourcing, approach priority, STOP/YIELD/UNCONTROLLED rules and modeled signal availability are stored in the graph rather than implied by its visual appearance. Infrastructure edits reconstruct the graph and only replace the live simulation after validation succeeds.

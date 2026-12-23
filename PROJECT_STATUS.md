@@ -1,31 +1,26 @@
-# Project status — release candidate
+# Project status — interactive optimization laboratory
 
 ## Implemented and verified
 
-- [x] Environment inspection, implementation plan and architecture decisions.
-- [x] Independent Java 21-targeted microscopic simulation with conservation and movement invariant checks.
-- [x] Directed graph, Dijkstra, A*, dynamic weights, bounded rerouting and alternative route generation.
-- [x] Driver profiles, IDM, simplified MOBIL lane changes, fixed/adaptive/pressure-inspired strategies, cooperative feed-forward and bounded platoons.
-- [x] Deterministic demand, scheduled demand peaks, isolated ring-road shockwaves, road incidents and scenario/infrastructure variants.
-- [x] Santa Clarita OSM sample, local projection, road direction, geometry, lanes/speed assumptions and connectivity report.
-- [x] Spring Boot API, generation-tagged WebSocket snapshots, bounded experiment execution and React/TypeScript/MapLibre workspaces.
-- [x] Local JSON experiment persistence, CSV and JSON results export, scenario save/load, actual screenshots.
-- [x] Controlled 15-trial urban comparison, nine ring trials, routing JMH and actual single-thread scaling probe.
-- [x] README, technical report, study guide, API/model documentation, CI configuration and MIT license.
-- [x] Dependency remediation during release review, upgrading Spring Boot and transitive packages; release OSV and frontend audit clean.
+- [x] Independent Java 21-targeted microscopic engine, deterministic scheduling, movement, routing and road/vehicle conservation checks.
+- [x] Dijkstra, A*, static distance/time, dynamic costs, closures, alternatives and reroute hysteresis.
+- [x] Twelve graph-backed road layouts, explicit signal/stop/yield/uncontrolled rules, single-lane roundabout, highway merge and lane reduction, grids and arterial/asymmetric corridors.
+- [x] Independent signal, routing and cooperation configuration. Queue-adaptive and approach-pressure scores; fixed green-wave offsets for compatible corridors; IDM, cooperative following, bounded platoons and safe negotiated lane-change requests.
+- [x] Directional vehicle icons, lane markings, crossing control markers, live interpolation, fractional playback, zoom/follow tools, overlays, filterable legend and scenario previews.
+- [x] Quick live demand control, configurable restart, traffic presets, advanced policy controls, save/load scenarios and infrastructure variants.
+- [x] Actual flow, queue, route, signal, cooperation and behavior inspection. Observed and inferred congestion explanations.
+- [x] Baseline and optimized paired comparisons, independent A/B variants, ablation, actual ring trajectories, historical results and CSV/JSON configuration export.
+- [x] Spring Boot API, bounded experiment executor, cached WebSocket snapshots, React/TypeScript/MapLibre interface, local persistence and optional PostgreSQL/PostGIS storage.
+- [x] Original 15-trial urban results preserved, new 30-trial paired optimization experiment, ring baseline, JMH routing and repeated scaling probe, real screenshots.
+- [x] Fifteen Java tests, full browser workflow, production builds; current configuration and modeling limitations documented.
 
-## Configured; runtime validation pending
+## Outstanding research and deployment work
 
-- Docker Compose, PostgreSQL/PostGIS integration and production image health checks. Docker was unavailable locally; local file persistence was exercised.
-- GitHub Actions workflow is included; remote execution will occur after publication.
+- Movement-level conflict geometry, protected turn phases, turn-specific lanes, multi-lane roundabouts, pedestrian interactions and partial lane closures need deeper engine support. The catalog represents only implemented rules.
+- Cooperative lane changes use bounded requests and conservative gap safety, with low conversion in the tested on-ramp workload. Full delayed-message protocol and cross-link merge negotiation remain research directions.
+- The pressure and progression controllers are simplified and have no real-world stability or effectiveness guarantee. Vehicle and demand parameters are synthetic, without calibration to a real traffic dataset or SUMO.
+- Synchronized dual-map playback, recorded timeline scrubbing, more detailed route-delay estimation and advanced movement-level control remain future work. Paired batch results, graph previews and generation-safe live playback are implemented.
+- PostgreSQL/PostGIS and Docker runtime verification, public multi-user isolation, TLS and image vulnerability scanning still require a Docker-capable deployment environment. Standalone local operation is verified.
+- Rendered interpolation is a visual estimate between actual positions. Large network payload profiling and viewport-based aggregation are possible future optimizations.
 
-## Known research and engineering limits
-
-- No calibrated real-world traffic demand or SUMO validation. OSM geometry is real; traffic is synthetic.
-- Pressure-inspired signal model and cooperative feed-forward are simplified research controls. Turn geometry, negotiated cooperative merges, exact packet latency, detailed lane-change trajectories and movement-level max pressure are future work.
-- Travel time based on completed trips is censored. Interventions in the supplied experiment also change AV adoption, so the comparison cannot isolate each strategy's causal effect.
-- No vehicle parallelism or 100,000-vehicle benchmark claim. The engine uses a conservative single writer; measurements distinguish compute from transport/rendering.
-- Shared live workspace, bounded execution and server-side limits; deployment on a public host requires multi-user isolation or a deliberately shared demo, TLS, and container validation.
-- Modern browser WebGL support is required for the map. The road table and controls remain available when WebGL fails.
-
-See docs/TECHNICAL_REPORT.md for assumptions and measurement definitions, docs/ARCHITECTURE.md for API and design choices, and results/ for observed data. The research prototype can be reproduced locally independently of the database.
+See [overhaul report](docs/OVERHAUL_REPORT.md), [original research methodology](docs/TECHNICAL_REPORT.md) and [architecture](docs/ARCHITECTURE.md).

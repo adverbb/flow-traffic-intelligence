@@ -17,3 +17,12 @@ Review performed December 22, 2026 on Windows using Java 24.0.1 (release target 
 Security scanning is limited to known advisory databases and secret patterns; container image scanning and PostgreSQL runtime integration require a Docker-capable host. The default service binds to localhost. The Compose proxy rate limits API traffic and the backend limits jobs, workloads, file uploads and WebSocket clients. The code is suitable for public review as a research prototype; see PROJECT_STATUS.md and the technical report for outstanding deployment and modeling work.
 
 The initial release review also found and corrected stale WebSocket generation handling, map viewport sizing, Spring MVC request/path parameter binding, unused imports, and overly broad OSM extract contents. Tests cover the repaired normal entry points.
+
+## Interactive optimization overhaul — December 23, 2026
+
+- Java: 11 engine JUnit tests and four Spring Boot API integration tests passed. Maven clean install succeeded.
+- Frontend: strict TypeScript/unused-symbol checks, Prettier and production build passed. The complete scenario-library, live-demand, congestion-inspection, optimization, paired-comparison, ring, save/load and export browser workflow passed.
+- Security: 55 Maven runtime packages were queried in OSV with zero findings; pnpm audit reported no known vulnerabilities. The public source tree is scanned again before release.
+- Screenshot runs used actual local engine data and reported no browser page or console errors after adding the application favicon.
+- Raw paired experiment and rendering results are included. No claim is made that all algorithms outperform baseline traffic.
+- Remaining unverified deployment work includes Docker/PostGIS integration and container-image scanning. The upgrade is documented in [OVERHAUL_REPORT.md](OVERHAUL_REPORT.md).

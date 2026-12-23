@@ -52,6 +52,11 @@ class ApiTest {
     var scenario = get("/api/scenario");
     assertEquals(200, scenario.statusCode());
     assertEquals(200, post("/api/scenario", mapper.readTree(scenario.body())).statusCode());
+    var slow = post("/api/control", new LiveService.Control(false, 0.25));
+    assertEquals(200, slow.statusCode());
+    assertEquals(0.25, mapper.readTree(slow.body()).get("speed").asDouble());
+    assertEquals(400, post("/api/control", new LiveService.Control(false, 0.1)).statusCode());
+    assertEquals(200, post("/api/control", new LiveService.Control(false, 1)).statusCode());
   }
 
   @Test
@@ -120,5 +125,55 @@ class ApiTest {
       Thread.sleep(100);
     }
     fail("Experiment did not complete");
+  }
+
+  @Test
+  void catalogLiveDemandAndPairComparison() throws Exception {
+    var cfg = new Simulation.Config(42, 1.5, 0, Simulation.Strategy.FIXED, .1, true, 4);
+    var catalog = get("/api/catalog");
+    assertEquals(200, catalog.statusCode());
+    assertTrue(catalog.body().contains("Four-way stop"));
+    assertEquals(
+        200, post("/api/catalog", new LiveService.CatalogRequest("four-stop", cfg)).statusCode());
+    var demand = post("/api/demand", new LiveService.DemandRequest(3));
+    assertEquals(200, demand.statusCode());
+    assertEquals(3, mapper.readTree(demand.body()).get("config").get("demand").asDouble());
+    var same = post("/api/configure", cfg);
+    assertEquals(200, same.statusCode());
+    assertTrue(same.body().contains("Four-way stop"));
+    var edited = post("/api/infrastructure/edit", new LiveService.RoadEdit("North>Center", 2, 15));
+    assertEquals(200, edited.statusCode());
+    assertEquals(
+        2,
+        mapper
+            .readTree(edited.body())
+            .get("network")
+            .get("roads")
+            .get("North>Center")
+            .get("lanes")
+            .asInt());
+    var response =
+        post(
+            "/api/compare",
+            new LiveService.PairRequest(
+                new LiveService.Variant("four-way", cfg),
+                new LiveService.Variant("roundabout", cfg),
+                80,
+                1,
+                42));
+    assertEquals(200, response.statusCode());
+    var id = mapper.readTree(response.body()).get("id").asText();
+    for (int i = 0; i < 50; i++) {
+      var job = mapper.readTree(get("/api/experiments/" + id).body());
+      String status = job.get("status").asText();
+      if (status.equals("complete")) {
+        assertEquals(2, job.get("trials").size());
+        assertEquals("A", job.get("trials").get(0).get("variant").asText());
+        return;
+      }
+      assertFalse(status.equals("failed"));
+      Thread.sleep(100);
+    }
+    fail("Pair comparison did not complete");
   }
 }

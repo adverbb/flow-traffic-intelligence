@@ -3,10 +3,28 @@ package flow;
 import java.util.*;
 
 public final class Network {
-  public record Junction(String id, double x, double y) {
+  public enum Control {
+    AUTO,
+    SIGNAL,
+    STOP,
+    YIELD,
+    UNCONTROLLED
+  }
+
+  public record Junction(
+      String id, double x, double y, Control control, Boolean terminal, Integer sourceWeight) {
+    public Junction(String id, double x, double y) {
+      this(id, x, y, Control.AUTO, false, 1);
+    }
+
     public Junction {
       if (id == null || id.isBlank() || !Double.isFinite(x) || !Double.isFinite(y))
         throw new IllegalArgumentException("Invalid junction");
+      if (control == null) control = Control.AUTO;
+      if (terminal == null) terminal = false;
+      if (sourceWeight == null || sourceWeight == 0) sourceWeight = 1;
+      if (sourceWeight < 1 || sourceWeight > 10)
+        throw new IllegalArgumentException("Invalid origin weight");
     }
   }
 
@@ -19,9 +37,21 @@ public final class Network {
       double length,
       double speed,
       int lanes,
-      List<ShapePoint> shape) {
+      List<ShapePoint> shape,
+      Integer priority) {
     public Road(String id, String from, String to, double length, double speed, int lanes) {
-      this(id, from, to, length, speed, lanes, List.of());
+      this(id, from, to, length, speed, lanes, List.of(), 1);
+    }
+
+    public Road(
+        String id,
+        String from,
+        String to,
+        double length,
+        double speed,
+        int lanes,
+        List<ShapePoint> shape) {
+      this(id, from, to, length, speed, lanes, shape, 1);
     }
 
     public Road {
@@ -36,7 +66,12 @@ public final class Network {
           || speed > 60
           || lanes < 1
           || lanes > 8) throw new IllegalArgumentException("Invalid road");
-      shape = List.copyOf(shape);
+      shape = shape == null ? List.of() : List.copyOf(shape);
+      if (priority == null || priority == 0) priority = 1;
+      if (priority < 1 || priority > 3) throw new IllegalArgumentException("Invalid road priority");
+      for (var p : shape)
+        if (!Double.isFinite(p.x()) || !Double.isFinite(p.y()))
+          throw new IllegalArgumentException("Invalid road shape");
     }
 
     public int capacity() {

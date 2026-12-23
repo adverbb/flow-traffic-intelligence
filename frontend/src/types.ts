@@ -4,6 +4,75 @@ export type Strategy =
   | "ROUTING"
   | "COOPERATIVE"
   | "PRESSURE";
+export type SignalMode =
+  | "FIXED"
+  | "ADAPTIVE"
+  | "LEGACY_PRESSURE"
+  | "MAX_PRESSURE"
+  | "COORDINATED";
+export type RoutingMode = "STATIC_TIME" | "STATIC_DISTANCE" | "DYNAMIC";
+export interface Optimization {
+  signalMode: SignalMode;
+  routingMode: RoutingMode;
+  algorithm: "ASTAR" | "DIJKSTRA";
+  cooperative: boolean;
+  cooperativeMerging: boolean;
+  minGreen: number;
+  maxGreen: number;
+  maxRed: number;
+  decisionInterval: number;
+  queueWeight: number;
+  congestionSensitivity: number;
+  rerouteInterval: number;
+  minimumImprovement: number;
+  avoidIncidents: boolean;
+  cooperationParticipation: number;
+  reliability: number;
+  platoonDistance: number;
+  humanReactionScale: number;
+  autonomousReaction: number;
+  headwayScale: number;
+  mergeGap: number;
+  mergeRange: number;
+  progressionSpeed: number;
+}
+export function legacyPolicy(strategy: Strategy): Optimization {
+  return {
+    signalMode:
+      strategy === "ADAPTIVE"
+        ? "ADAPTIVE"
+        : strategy === "PRESSURE"
+          ? "LEGACY_PRESSURE"
+          : "FIXED",
+    routingMode:
+      strategy === "ROUTING" || strategy === "PRESSURE"
+        ? "DYNAMIC"
+        : "STATIC_TIME",
+    algorithm: "ASTAR",
+    cooperative: strategy === "COOPERATIVE" || strategy === "PRESSURE",
+    cooperativeMerging: false,
+    minGreen: 7,
+    maxGreen: 30,
+    maxRed: 65,
+    decisionInterval: 0.25,
+    queueWeight: 1,
+    congestionSensitivity: 1,
+    rerouteInterval: 25,
+    minimumImprovement: 0.15,
+    avoidIncidents: true,
+    cooperationParticipation: 1,
+    reliability: 1,
+    platoonDistance: 40,
+    humanReactionScale: 1,
+    autonomousReaction: 0.2,
+    headwayScale: 1,
+    mergeGap: 1,
+    mergeRange: 20,
+    progressionSpeed: 15,
+  };
+}
+export const effectivePolicy = (config: Config) =>
+  config.optimization ?? legacyPolicy(config.strategy);
 export interface Config {
   seed: number;
   demand: number;
@@ -16,6 +85,7 @@ export interface Config {
   peakMultiplier: number;
   peakStart: number;
   peakDuration: number;
+  optimization?: Optimization;
 }
 export interface Road {
   id: string;
@@ -25,6 +95,7 @@ export interface Road {
   speed: number;
   lanes: number;
   shape?: { x: number; y: number }[];
+  priority?: number;
 }
 export interface RoadView {
   id: string;
@@ -34,11 +105,23 @@ export interface RoadView {
   speed: number;
   closed: boolean;
   severity: number;
+  capacity: number;
+  entries: number;
+  exits: number;
+  inflow: number;
+  outflow: number;
+  congestedSeconds: number;
+  brakingEvents: number;
+  maxQueue: number;
+  routingWeight?: number | null;
 }
 export interface Junction {
   id: string;
   x: number;
   y: number;
+  control?: "AUTO" | "SIGNAL" | "STOP" | "YIELD" | "UNCONTROLLED";
+  terminal?: boolean;
+  sourceWeight?: number;
 }
 export interface Network {
   junctions: Record<string, Junction>;
@@ -57,12 +140,25 @@ export interface Vehicle {
   destination: string;
   driver: string;
   waiting: number;
+  route?: string[];
+  originalRoute?: string[];
+  gapAhead?: number | null;
+  behavior?: string;
+  stopReason?: string;
+  platoonLeader?: number | null;
+  yielding?: boolean;
+  routeCost?: number;
+  expandedNodes?: number;
+  routeReason?: string;
 }
 export interface Signal {
   junction: string;
   green: string;
   clearance: boolean;
   phaseAge: number;
+  phaseRemaining?: number | null;
+  candidateScores?: Record<string, number>;
+  decision?: string;
 }
 export interface Incident {
   road: string;
@@ -92,6 +188,15 @@ export interface Metrics {
   groupTravel: Record<string, number>;
   roadDelay: Record<string, number>;
   travelHistogram: Record<string, number>;
+  meanSpeed?: number;
+  maxQueue?: number;
+  totalProcessingNanos?: number;
+  signalChanges?: number | null;
+  reroutes?: number | null;
+  platoonFormations?: number | null;
+  platoonDissolutions?: number | null;
+  mergeRequests?: number | null;
+  cooperativeMerges?: number | null;
 }
 export interface Snapshot {
   tick: number;
@@ -111,6 +216,7 @@ export interface State {
   speed: number;
   source: string;
   generation: number;
+  revision?: number;
 }
 export interface Trial {
   seed: number;
@@ -118,12 +224,24 @@ export interface Trial {
   autonomy: number;
   ticks: number;
   metrics: Metrics;
+  variant?: string | null;
+  demand?: number;
+}
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  phenomenon: string;
+  complexity: string;
+  network: Network | null;
 }
 export interface Job {
   id: string;
   status: string;
   trials: Trial[];
   error?: string;
+  configuration?: unknown;
 }
 export interface RingConfig {
   seed: number;
@@ -153,7 +271,11 @@ export interface RingResult {
   distance: number;
   lapTimeEstimate: number;
 }
-export type Selection = { kind: "road" | "vehicle" | "junction"; id: string };
+export type Selection = {
+  kind: "road" | "vehicle" | "junction";
+  id: string;
+  lane?: number;
+};
 export const strategies: Record<Strategy, string> = {
   FIXED: "Fixed-time baseline",
   ADAPTIVE: "Adaptive signals",

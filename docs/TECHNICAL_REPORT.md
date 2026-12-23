@@ -1,4 +1,6 @@
-# FLOW research report
+# FLOW research report — original engine and baseline
+
+The interactive optimization overhaul and new isolated A/B trials are documented in [OVERHAUL_REPORT.md](OVERHAUL_REPORT.md). This report preserves the original bundled-strategy methodology and results, which remain reproducible under the legacy policy defaults.
 
 ## 1. Research problem and scope
 

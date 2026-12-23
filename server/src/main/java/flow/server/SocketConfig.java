@@ -18,6 +18,12 @@ public class SocketConfig implements WebSocketConfigurer {
   private final ExecutorService senders = Executors.newFixedThreadPool(4);
   private final ConcurrentHashMap<String, Boolean> sending = new ConcurrentHashMap<>();
 
+  private record Delivery(LiveService.Frame frame, long time) {}
+
+  private final ConcurrentHashMap<String, Delivery> delivered = new ConcurrentHashMap<>();
+  private LiveService.Frame serializedFrame;
+  private TextMessage serialized;
+
   SocketConfig(LiveService service, ObjectMapper mapper) {
     this.service = service;
     this.mapper = mapper;
@@ -43,23 +49,38 @@ public class SocketConfig implements WebSocketConfigurer {
           public void afterConnectionClosed(WebSocketSession s, CloseStatus status) {
             clients.remove(s.getId());
             sending.remove(s.getId());
+            delivered.remove(s.getId());
           }
         },
         "/ws");
   }
 
-  @Scheduled(fixedDelay = 500)
+  @Scheduled(fixedDelay = 100)
   public void publish() throws Exception {
     if (clients.isEmpty()) return;
-    var payload = new TextMessage(mapper.writeValueAsString(service.frame()));
-    for (var session : clients.values())
+    var frame = service.frame();
+    if (serializedFrame != frame) {
+      serializedFrame = frame;
+      serialized = new TextMessage(mapper.writeValueAsString(frame));
+    }
+    var payload = serialized;
+    for (var session : clients.values()) {
+      var previous = delivered.get(session.getId());
+      if (previous != null
+          && previous.frame() == frame
+          && System.currentTimeMillis() - previous.time() < 2000) continue;
       if (sending.putIfAbsent(session.getId(), true) == null) {
         senders.submit(
             () -> {
               try {
-                if (session.isOpen()) session.sendMessage(payload);
+                if (session.isOpen()) {
+                  session.sendMessage(payload);
+                  if (clients.containsKey(session.getId()))
+                    delivered.put(session.getId(), new Delivery(frame, System.currentTimeMillis()));
+                }
               } catch (Exception e) {
                 clients.remove(session.getId());
+                delivered.remove(session.getId());
                 try {
                   session.close();
                 } catch (Exception ignored) {
@@ -69,6 +90,7 @@ public class SocketConfig implements WebSocketConfigurer {
               }
             });
       }
+    }
   }
 
   @jakarta.annotation.PreDestroy

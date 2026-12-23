@@ -22,8 +22,7 @@ public class HistoryStore {
     this.password = password;
   }
 
-  public void save(LiveService.Job job, LiveService.ExperimentRequest request, flow.Network network)
-      throws Exception {
+  public void save(LiveService.Job job, Object request, flow.Network network) throws Exception {
     String json = mapper.writeValueAsString(job),
         config = mapper.writeValueAsString(request),
         graph = mapper.writeValueAsString(network);
@@ -100,10 +99,16 @@ public class HistoryStore {
                       java.util.Comparator.comparingLong((Path p) -> p.toFile().lastModified())
                           .reversed())
                   .limit(20)
-                  .toList())
-            results.add(
-                mapper.treeToValue(
-                    mapper.readTree(path.toFile()).get("job"), LiveService.Job.class));
+                  .toList()) {
+            try {
+              results.add(
+                  mapper.treeToValue(
+                      mapper.readTree(path.toFile()).get("job"), LiveService.Job.class));
+            } catch (Exception e) {
+              org.slf4j.LoggerFactory.getLogger(HistoryStore.class)
+                  .warn("Skipping unreadable experiment record {}", path.getFileName());
+            }
+          }
         }
       } else {
         DriverManager.setLoginTimeout(5);
@@ -112,8 +117,14 @@ public class HistoryStore {
                 connection.prepareStatement(
                     "SELECT result::text FROM experiments ORDER BY created_at DESC LIMIT 20");
             var rows = query.executeQuery()) {
-          while (rows.next())
-            results.add(mapper.readValue(rows.getString(1), LiveService.Job.class));
+          while (rows.next()) {
+            try {
+              results.add(mapper.readValue(rows.getString(1), LiveService.Job.class));
+            } catch (Exception e) {
+              org.slf4j.LoggerFactory.getLogger(HistoryStore.class)
+                  .warn("Skipping unreadable persisted experiment");
+            }
+          }
         }
       }
     } catch (Exception e) {

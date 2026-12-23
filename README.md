@@ -1,10 +1,10 @@
 # FLOW — Intelligent traffic coordination and optimization
 
-A research-oriented microscopic urban traffic simulator and operational intelligence workspace. The Java engine advances individual vehicles on a directed road network and produces the same measurements used by the React interface. It runs without a database or browser.
+An interactive transportation optimization laboratory that uses a deterministic microscopic simulator to test algorithms, isolate their effects and compare measured outcomes. The Java engine advances individual vehicles on a directed road network and produces the same measurements used by the React interface. It runs without a database or browser.
 
 **Research question:** How much congestion can intelligent routing, signals, and vehicle cooperation eliminate before roads need to expand?
 
-On the included 4 × 4 synthetic grid, three 600-second trials per strategy at 1.5 vehicles/s produced the following results. Each trial generated 900 requests. These are model observations, with different autonomous adoption between baseline and intervention scenarios.
+In the original bundled-strategy experiment on the included 4 × 4 synthetic grid, three 600-second trials per strategy at 1.5 vehicles/s produced the following results. Each trial generated 900 requests. These are model observations, with different autonomous adoption between baseline and intervention scenarios.
 
 | Strategy | Mean completed-trip time (s) | Sample SD (s) | Trips completed | Mean stopped delay (s) |
 |---|---:|---:|---:|---:|
@@ -20,7 +20,9 @@ See [technical report](docs/TECHNICAL_REPORT.md) for the protocol, limitations a
 
 ![Network operations showing simulated vehicles, congestion overlay and a road inspector](docs/screenshots/operations.png)
 
-[Scenario laboratory](docs/screenshots/experiments.png) · [Shockwave analytics](docs/screenshots/analytics.png) · [Santa Clarita OSM geometry](docs/screenshots/osm-operations.png)
+[Intersection detail](docs/screenshots/intersection-detail.png) · [Scenario library](docs/screenshots/scenario-library.png) · [Optimization workspace](docs/screenshots/optimization.png) · [Advanced controls](docs/screenshots/optimization-advanced.png) · [A/B analysis](docs/screenshots/analytics.png) · [Shockwave analytics](docs/screenshots/shockwaves.png) · [Roundabout](docs/screenshots/roundabout.png) · [Santa Clarita OSM geometry](docs/screenshots/osm-operations.png)
+
+In five newer isolated A/B experiments at two requests/s, dynamic routing increased mean completed trips on the small grid from 659.67 to 728.00 and reduced stopped delay from 108.12 to 91.14 seconds. Pressure-based control in the heavily oversaturated four-way layout reduced completed trips from 161.67 to 133.00, demonstrating that optimization can be workload-dependent. More paired results, actual decision counts, performance probes and modeling limits appear in the [overhaul report](docs/OVERHAUL_REPORT.md).
 
 ## Start locally
 
@@ -60,10 +62,19 @@ Open http://localhost:8088. Compose defines Nginx, the Spring service and Postgr
 
 Docker/PostGIS were unavailable in the development environment. The Compose deployment has source configuration and migrations but requires runtime validation on a Docker host.
 
+## First experiment
+
+1. Open **Scenarios** and load the recommended four-way signalized intersection.
+2. In **Operations**, run at 1× or ½×, then increase demand using the numeric field or slider and **Apply demand live**. Click a congested road and examine measured queues and the inferred contributing factors.
+3. Open **Optimization**, select adaptive signals (or another independent algorithm), inspect its settings and apply a restart. The live map shows approach signals and actual recent decisions.
+4. Click **Compare with traditional baseline** for paired runs on the same graph. Use **Experiments → Independent A/B comparison** to compare two layouts or custom settings. Export the results from Analytics.
+
 ## Explore
 
-- **Operations** — start, pause, single-step, change playback speed, toggle layers, inspect roads/vehicles/junctions, and add or clear incidents. Road inspector supports a lane-expansion variant.
-- **Experiments** — choose a seeded scenario, AV adoption, communications, fixed signal timing, scheduled demand peaks and disruptions. Run five-strategy comparisons and the ring-road disturbance lab.
+- **Operations** — start, pause, single-step, choose playback from ¼× to 16×, toggle layers, inspect roads/vehicles/junctions, and add or clear incidents. The map interpolates measured vehicle positions and draws directional car symbols, lane markings, stop lines, signal approaches and a color key. Road inspector supports a lane-expansion variant.
+- **Scenarios** — twelve graph-based layouts, including signalized, stop, yield and uncontrolled intersections, a single-lane roundabout, highway merge and lane reduction, grids and arterial corridors, plus the separate phantom-jam lab. Previews reflect actual graph geometry.
+- **Optimization** — independent signal, routing and cooperation policies, expandable configuration and technical details, real decision events, presets, baseline and ablation comparisons.
+- **Experiments** — advanced scenario settings, independent paired A/B comparisons, the legacy five-strategy comparison and the ring-road disturbance laboratory.
 - **Analytics** — trial means, sample variability, completed and pending trips, travel-time distributions, driver-group metrics, space-time diagrams and CSV/JSON export.
 - **Diagnostics** — tick compute time, JVM heap estimate, route timing, communication events, connectivity and conservation.
 - Use **Import OSM XML** to load [the Santa Clarita sample](examples/santa-clarita.osm). Geometry is derived from OpenStreetMap. Vehicle demand and signal schedules are synthetic. Save/load scenario JSON to reproduce the initial configuration and incidents.
@@ -85,6 +96,8 @@ flowchart LR
 
 | Component | Source |
 |---|---|
+| Scenario catalog | [ScenarioCatalog.java](engine/src/main/java/flow/ScenarioCatalog.java) |
+| Independent optimization policies | [Optimization.java](engine/src/main/java/flow/Optimization.java) |
 | Directed weighted graph | [Network.java](engine/src/main/java/flow/Network.java) |
 | Dijkstra, A*, alternatives | [Router.java](engine/src/main/java/flow/Router.java) |
 | IDM behavior profiles | [Driver.java](engine/src/main/java/flow/Driver.java) |
@@ -142,6 +155,7 @@ The Playwright config defaults to installed Chrome. The CI workflow runs Maven v
 ## Documentation
 
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+- [Optimization and interface overhaul report](docs/OVERHAUL_REPORT.md)
 - [Current status and boundaries](PROJECT_STATUS.md)
 - [Technical report](docs/TECHNICAL_REPORT.md)
 - [Architecture, data model, API and ADRs](docs/ARCHITECTURE.md)

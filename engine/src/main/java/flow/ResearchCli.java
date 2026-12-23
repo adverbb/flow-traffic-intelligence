@@ -87,7 +87,97 @@ public final class ResearchCli {
               m.pending());
         }
       }
-      default -> throw new IllegalArgumentException("ring | osm <file> | scale");
+      case "optimization" -> pairedTrials();
+      default -> throw new IllegalArgumentException("ring | osm <file> | scale | optimization");
     }
   }
+
+  private static Simulation.Config variant(
+      double autonomy,
+      Optimization.SignalMode signals,
+      Optimization.RoutingMode routing,
+      boolean cooperative,
+      boolean merging) {
+    return new Simulation.Config(
+        42,
+        2,
+        autonomy,
+        Simulation.Strategy.FIXED,
+        .1,
+        true,
+        4,
+        18.0,
+        1.0,
+        60.0,
+        120.0,
+        Optimization.standard(signals, routing, Router.Algorithm.ASTAR, cooperative, merging));
+  }
+
+  private static void pairedTrials() {
+    var fixed = Optimization.SignalMode.FIXED;
+    var staticTime = Optimization.RoutingMode.STATIC_TIME;
+    var comparisons =
+        List.of(
+            new Comparison(
+                "pressure",
+                "four-way",
+                variant(0, fixed, staticTime, false, false),
+                variant(0, Optimization.SignalMode.MAX_PRESSURE, staticTime, false, false)),
+            new Comparison(
+                "routing",
+                "small-grid",
+                variant(0, fixed, staticTime, false, false),
+                variant(0, fixed, Optimization.RoutingMode.DYNAMIC, false, false)),
+            new Comparison(
+                "cooperative",
+                "highway",
+                variant(1, fixed, staticTime, false, false),
+                variant(1, fixed, staticTime, true, false)),
+            new Comparison(
+                "merging",
+                "merge",
+                variant(1, fixed, staticTime, true, false),
+                variant(1, fixed, staticTime, true, true)),
+            new Comparison(
+                "green-wave",
+                "arterial",
+                variant(0, fixed, staticTime, false, false),
+                variant(0, Optimization.SignalMode.COORDINATED, staticTime, false, false)));
+    System.out.println(
+        "experiment,network,variant,seed,requested,completed,active,pending,mean_travel_s,mean_delay_s,throughput_vph,congestion_road_s,max_queue,hard_brakes,compute_ms,signal_changes,reroutes,platoon_formations,platoon_dissolutions,merge_requests,cooperative_merges");
+    for (var comparison : comparisons) {
+      var graph = ScenarioCatalog.get(comparison.network()).network();
+      for (var trial :
+          Experiment.compare(graph, comparison.a(), graph, comparison.b(), 2400, 3, 42)) {
+        var m = trial.metrics();
+        System.out.printf(
+            Locale.ROOT,
+            "%s,%s,%s,%d,%d,%d,%d,%d,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%d,%d,%d,%d,%d,%d%n",
+            comparison.name(),
+            comparison.network(),
+            trial.variant(),
+            trial.seed(),
+            m.requested(),
+            m.exited(),
+            m.active(),
+            m.pending(),
+            m.meanTravel(),
+            m.meanDelay(),
+            m.throughput(),
+            m.congestionSeconds(),
+            m.maxQueue(),
+            m.hardBrakes(),
+            m.totalProcessingNanos() / 1e6,
+            m.signalChanges(),
+            m.reroutes(),
+            m.platoonFormations(),
+            m.platoonDissolutions(),
+            m.mergeRequests(),
+            m.cooperativeMerges());
+      }
+    }
+  }
+
+  private record Comparison(
+      String name, String network, Simulation.Config a, Simulation.Config b) {}
 }

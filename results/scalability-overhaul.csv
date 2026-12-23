@@ -1,0 +1,4 @@
+target,grid_size,demand,warmup_ticks,active_start,active_end,mean_tick_ms,p95_tick_ms,jvm_heap_bytes,requested,pending
+100,4,1.0,400,73,87,0.060,0.136,15323584,150,0
+1000,12,5.0,1200,1317,1472,0.631,0.970,3436832,1750,1
+10000,28,30.0,2400,16810,18013,5.977,7.921,74092904,19500,7

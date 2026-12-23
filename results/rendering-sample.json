@@ -1,0 +1,15 @@
+{
+  "scenario": "four-way",
+  "playbackSpeed": 0.5,
+  "canvasCaptures": 12,
+  "distinctCanvasImages": 10,
+  "captureDurationMs": 2350,
+  "webSocketFrames": 9,
+  "distinctSimulationTicks": 9,
+  "animationCallbacks": {
+    "callbacks": 289,
+    "durationMs": 2000,
+    "callbacksPerSecond": 144.5
+  },
+  "note": "Headless browser animation callback rate and distinct canvas screenshots; not an exact MapLibre GPU frame-rate measurement."
+}

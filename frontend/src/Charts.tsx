@@ -100,6 +100,8 @@ export function RingChart({ result }: { result: RingResult }) {
   );
 }
 export function Comparison({ trials }: { trials: Trial[] }) {
+  if (trials.some((trial) => trial.variant))
+    return <PairedResults trials={trials} />;
   const groups = Object.entries(strategies).map(([key, label]) => {
     const list = trials.filter((t) => t.strategy === key);
     const mean = (f: (t: Trial) => number) =>
@@ -150,6 +152,130 @@ export function Comparison({ trials }: { trials: Trial[] }) {
           <span>{number(g.pending, 1)}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function PairedResults({ trials }: { trials: Trial[] }) {
+  const a = trials.filter((t) => t.variant === "A"),
+    b = trials.filter((t) => t.variant === "B");
+  const fields: [
+    string,
+    (t: Trial) => number,
+    string,
+    "lower" | "higher" | "neutral",
+  ][] = [
+    ["Mean travel time", (t) => t.metrics.meanTravel, "s", "lower"],
+    ["Median travel time", (t) => t.metrics.medianTravel, "s", "lower"],
+    ["P95 travel time", (t) => t.metrics.p95Travel, "s", "lower"],
+    ["Completed trips", (t) => t.metrics.exited, "", "higher"],
+    ["Throughput", (t) => t.metrics.throughput, "veh/h", "higher"],
+    ["Mean stopped delay", (t) => t.metrics.meanDelay, "s", "lower"],
+    [
+      "Mean vehicle speed",
+      (t) => (t.metrics.meanSpeed ?? 0) * 3.6,
+      "km/h",
+      "higher",
+    ],
+    ["Peak road queue", (t) => t.metrics.maxQueue ?? 0, "veh", "lower"],
+    ["Congestion", (t) => t.metrics.congestionSeconds, "road·s", "lower"],
+    ["Stops", (t) => t.metrics.stops, "", "lower"],
+    ["Hard braking", (t) => t.metrics.hardBrakes, "", "lower"],
+    ["Longest stopped delay", (t) => t.metrics.maxWait, "s", "lower"],
+    ["Active at end", (t) => t.metrics.active, "", "neutral"],
+    ["Pending demand", (t) => t.metrics.pending, "", "lower"],
+    [
+      "Total processing",
+      (t) => (t.metrics.totalProcessingNanos ?? 0) / 1e6,
+      "ms",
+      "lower",
+    ],
+  ];
+  const mean = (list: Trial[], f: (t: Trial) => number) =>
+    list.reduce((sum, t) => sum + f(t), 0) / Math.max(1, list.length);
+  const sd = (list: Trial[]) =>
+    list.length < 2
+      ? null
+      : Math.sqrt(
+          list.reduce(
+            (sum, t) =>
+              sum +
+              (t.metrics.meanTravel -
+                mean(list, (x) => x.metrics.meanTravel)) **
+                2,
+            0,
+          ) /
+            (list.length - 1),
+        );
+  return (
+    <div className="pair-results">
+      <div className="result-info">
+        A: {a.length} trials · B: {b.length} trials · matched seeds
+      </div>
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Measured outcome</th>
+              <th>A</th>
+              <th>B</th>
+              <th>Δ B−A</th>
+              <th>Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {fields.map(([label, f, unit, direction]) => {
+              const av = mean(a, f),
+                bv = mean(b, f),
+                delta = bv - av,
+                good =
+                  direction === "higher"
+                    ? delta > 0
+                    : direction === "lower"
+                      ? delta < 0
+                      : false;
+              return (
+                <tr key={label}>
+                  <td>
+                    {label}
+                    {unit ? " (" + unit + ")" : ""}
+                  </td>
+                  <td>{number(av, 2)}</td>
+                  <td>{number(bv, 2)}</td>
+                  <td>
+                    {delta > 0 ? "+" : ""}
+                    {number(delta, 2)}
+                  </td>
+                  <td
+                    className={
+                      delta === 0 || direction === "neutral"
+                        ? ""
+                        : good
+                          ? "success"
+                          : "danger"
+                    }
+                  >
+                    {av ? number((delta / av) * 100, 1) + "%" : "—"}
+                  </td>
+                </tr>
+              );
+            })}
+            <tr>
+              <td>Travel-time SD across seeds (s)</td>
+              <td>{sd(a) == null ? "—" : number(sd(a)!, 2)}</td>
+              <td>{sd(b) == null ? "—" : number(sd(b)!, 2)}</td>
+              <td>—</td>
+              <td>—</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="panel-note">
+        A and B are independent configurations. Means across paired seeds are
+        descriptive; completed trips are censored at the episode horizon.
+        Negative or positive changes can represent improvements or regressions
+        depending on the metric.
+      </p>
     </div>
   );
 }

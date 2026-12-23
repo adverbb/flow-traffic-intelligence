@@ -25,10 +25,24 @@ import {
   Zap,
 } from "lucide-react";
 import TrafficMap from "./TrafficMap";
+import ScenarioLibrary from "./ScenarioLibrary";
+import QuickControls from "./QuickControls";
+import OptimizationWorkspace from "./OptimizationWorkspace";
+import PairBuilder from "./PairBuilder";
+import RoadEvidence from "./RoadEvidence";
+import type { Variant } from "./PairBuilder";
 import { Comparison, HistoryChart, RingChart } from "./Charts";
-import { api, download, number, strategies } from "./types";
+import {
+  api,
+  download,
+  number,
+  strategies,
+  legacyPolicy,
+  effectivePolicy,
+} from "./types";
 import type {
   Config,
+  CatalogEntry,
   Job,
   RingConfig,
   RingResult,
@@ -38,9 +52,17 @@ import type {
   Strategy,
 } from "./types";
 import "./styles.css";
-type Page = "Operations" | "Experiments" | "Analytics" | "Diagnostics";
+type Page =
+  | "Operations"
+  | "Scenarios"
+  | "Optimization"
+  | "Experiments"
+  | "Analytics"
+  | "Diagnostics";
 const nav = [
   { name: "Operations", icon: MapIcon },
+  { name: "Scenarios", icon: Plus },
+  { name: "Optimization", icon: Zap },
   { name: "Experiments", icon: FlaskConical },
   { name: "Analytics", icon: BarChart3 },
   { name: "Diagnostics", icon: Activity },
@@ -157,8 +179,14 @@ function App() {
       signals: true,
       incidents: true,
       congestion: true,
+      details: true,
+      coordination: false,
     }),
     [history, setHistory] = useState<Snapshot[]>([]);
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  const [guideOpen, setGuideOpen] = useState(
+    () => localStorage.getItem("flow-guide-dismissed") !== "yes",
+  );
   const [job, setJob] = useState<Job | null>(null),
     [jobs, setJobs] = useState<Job[]>([]),
     [trials, setTrials] = useState(3),
@@ -174,15 +202,26 @@ function App() {
   const scenarioRef = useRef<HTMLInputElement>(null);
   const latestTick = useRef(-1);
   const latestGeneration = useRef(-1);
+  const latestRevision = useRef(-1);
+  const lastFrameKey = useRef("");
   function accept(s: State) {
     if (s.generation < latestGeneration.current) return;
     if (s.generation > latestGeneration.current) {
       latestGeneration.current = s.generation;
       latestTick.current = -1;
+      latestRevision.current = -1;
       setHistory([]);
       setSelected(null);
+      setConfig(s.config);
       setIncidentRoad(Object.keys(s.network.roads)[0] ?? "");
     }
+    if (
+      s.generation === latestGeneration.current &&
+      (s.revision ?? 0) < latestRevision.current &&
+      s.snapshot.tick <= latestTick.current
+    )
+      return;
+    latestRevision.current = s.revision ?? 0;
     setState(s);
     if (s.snapshot.tick >= latestTick.current) {
       setSnapshot(s.snapshot);
@@ -211,13 +250,29 @@ function App() {
           location.host +
           "/ws",
       );
-      socket.onopen = () => setConnected(true);
+      socket.onopen = () => {
+        setConnected(true);
+        api<State>("/state")
+          .then((s) => {
+            if (stopped) return;
+            if (s.generation < latestGeneration.current) {
+              latestGeneration.current = -1;
+              latestTick.current = -1;
+              latestRevision.current = -1;
+              lastFrameKey.current = "";
+            }
+            accept(s);
+          })
+          .catch(() => {});
+      };
       socket.onmessage = (e) => {
         const next = JSON.parse(e.data) as {
           generation: number;
           snapshot: Snapshot;
           running: boolean;
           speed: number;
+          config?: Config;
+          revision?: number;
         };
         if (next.generation > latestGeneration.current) {
           api<State>("/state")
@@ -229,14 +284,30 @@ function App() {
         }
         if (
           next.generation !== latestGeneration.current ||
-          next.snapshot.tick < latestTick.current
+          next.snapshot.tick < latestTick.current ||
+          (next.revision ?? 0) < latestRevision.current
         )
           return;
+        const key = [
+          next.generation,
+          next.snapshot.tick,
+          next.revision,
+          next.running,
+          next.speed,
+        ].join("/");
+        if (key === lastFrameKey.current) return;
+        lastFrameKey.current = key;
+        latestRevision.current = next.revision ?? 0;
         setSnapshot(next.snapshot);
         latestTick.current = next.snapshot.tick;
         setState((previous) =>
           previous
-            ? { ...previous, running: next.running, speed: next.speed }
+            ? {
+                ...previous,
+                running: next.running,
+                speed: next.speed,
+                config: next.config ?? previous.config,
+              }
             : previous,
         );
       };
@@ -261,6 +332,11 @@ function App() {
       clearInterval(poll);
       socket?.close();
     };
+  }, []);
+  useEffect(() => {
+    api<CatalogEntry[]>("/catalog")
+      .then(setCatalog)
+      .catch((e) => setError(e.message));
   }, []);
   useEffect(() => {
     if (snapshot)
@@ -308,7 +384,14 @@ function App() {
     }
   }
   async function reset() {
-    const result = await action("/reset", { size, config });
+    if (
+      (state?.running || (snapshot?.tick ?? 0) > 0) &&
+      !window.confirm(
+        "Restart this simulation with the configured parameters? Current vehicles will be reset.",
+      )
+    )
+      return;
+    const result = await action("/configure", config);
     if (result) {
       setSelected(null);
       setHistory([]);
@@ -316,9 +399,95 @@ function App() {
       setPage("Operations");
     }
   }
-  async function control(running: boolean, speed = state?.speed ?? 4) {
+  async function loadCatalog(entry: CatalogEntry, override: Config = config) {
+    if (!entry.network) {
+      setPage("Experiments");
+      return;
+    }
+    if (
+      (state?.running || (snapshot?.tick ?? 0) > 0) &&
+      !window.confirm(
+        "Load " + entry.name + "? This resets the current vehicles.",
+      )
+    )
+      return;
+    let draft = override;
+    if (
+      effectivePolicy(config).signalMode === "COORDINATED" &&
+      entry.id !== "arterial"
+    ) {
+      if (
+        !window.confirm(
+          "Green-wave coordination needs the arterial corridor. Use fixed-time signals in this layout?",
+        )
+      )
+        return;
+      draft = {
+        ...config,
+        optimization: { ...effectivePolicy(config), signalMode: "FIXED" },
+      };
+    }
+    const result = await action("/catalog", { id: entry.id, config: draft });
+    if (result) {
+      setConfig(result.config);
+      setPage("Operations");
+    }
+  }
+  async function applyDemand() {
+    await action("/demand", { demand: config.demand });
+  }
+  async function pair(
+    a: Variant,
+    b: Variant,
+    seconds: number,
+    repeats: number,
+  ) {
+    setError("");
+    try {
+      setJob(
+        await api<Job>("/compare", {
+          a,
+          b,
+          ticks: seconds * 4,
+          trials: repeats,
+          seed: config.seed,
+        }),
+      );
+      setPage("Analytics");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function compareOptimization(baseline: Config) {
+    void pair(
+      { networkId: "current", config: baseline },
+      { networkId: "current", config },
+      duration,
+      trials,
+    );
+  }
+  async function control(running: boolean, speed = state?.speed ?? 1) {
     await action("/control", { running, speed });
   }
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      if (
+        page !== "Operations" ||
+        busy ||
+        !state ||
+        event.code !== "Space" ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest(
+            "input,select,textarea,button,[contenteditable]",
+          ))
+      )
+        return;
+      event.preventDefault();
+      void control(!state.running);
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [page, busy, state?.running, state?.speed]);
   async function experiment() {
     setError("");
     try {
@@ -388,12 +557,14 @@ function App() {
       download(
         "flow-experiment-" + job.id + ".csv",
         [
-          "seed,strategy,autonomy,ticks," + keys.join(","),
+          "seed,variant,strategy,autonomy,demand,ticks," + keys.join(","),
           ...job.trials.map((t) =>
             [
               t.seed,
+              t.variant ?? "",
               t.strategy,
               t.autonomy,
+              t.demand ?? "",
               t.ticks,
               ...keys.map((k) => t.metrics[k]),
             ].join(","),
@@ -492,7 +663,7 @@ function App() {
           className="ghost side-button"
           onClick={() => scenarioRef.current?.click()}
         >
-          <Upload size={15} /> Load scenario
+          <Upload size={15} /> Load saved scenario
         </button>
         <input
           ref={scenarioRef}
@@ -565,7 +736,7 @@ function App() {
             <span className="tag">
               <Database size={13} /> SIMULATED DATA
             </span>
-            <button className="ghost" onClick={() => setPage("Experiments")}>
+            <button className="ghost" onClick={() => setPage("Scenarios")}>
               <Plus size={16} /> New scenario
             </button>
           </div>
@@ -577,20 +748,28 @@ function App() {
               <h1>
                 {page === "Operations"
                   ? "Network operations"
-                  : page === "Experiments"
-                    ? "Scenario laboratory"
-                    : page === "Analytics"
-                      ? "Performance analysis"
-                      : "System diagnostics"}
+                  : page === "Scenarios"
+                    ? "Scenario library"
+                    : page === "Optimization"
+                      ? "Traffic optimization"
+                      : page === "Experiments"
+                        ? "Scenario laboratory"
+                        : page === "Analytics"
+                          ? "Performance analysis"
+                          : "System diagnostics"}
               </h1>
               <p>
                 {page === "Operations"
-                  ? "Monitor traffic flow, inspect entities, and intervene in the running simulation."
-                  : page === "Experiments"
-                    ? "Configure reproducible tests across traffic management strategies."
-                    : page === "Analytics"
-                      ? "Compare measured outcomes and inspect congestion dynamics."
-                      : "Inspect engine processing, transport connection, and resource usage."}
+                  ? "Explore traffic dynamics and measure how software-based interventions affect network efficiency."
+                  : page === "Scenarios"
+                    ? "Choose a physical road layout and inspect its topology before loading."
+                    : page === "Optimization"
+                      ? "Configure genuine algorithms for signals, routing and vehicle coordination."
+                      : page === "Experiments"
+                        ? "Configure reproducible tests across traffic management strategies."
+                        : page === "Analytics"
+                          ? "Compare measured outcomes and inspect congestion dynamics."
+                          : "Inspect engine processing, transport connection, and resource usage."}
               </p>
             </div>
             {page === "Operations" && (
@@ -600,11 +779,17 @@ function App() {
                 </button>
                 <button
                   className="primary"
-                  onClick={() => control(!state?.running)}
+                  onClick={() =>
+                    s && s.time >= 1800 ? reset() : control(!state?.running)
+                  }
                   disabled={!state || busy}
                 >
                   {state?.running ? <Pause size={16} /> : <Play size={16} />}{" "}
-                  {state?.running ? "Pause simulation" : "Run simulation"}
+                  {s && s.time >= 1800
+                    ? "Restart simulation"
+                    : state?.running
+                      ? "Pause simulation"
+                      : "Run simulation"}
                 </button>
               </div>
             )}
@@ -617,11 +802,85 @@ function App() {
               </button>
             </div>
           )}
+          {page === "Scenarios" && (
+            <ScenarioLibrary
+              catalog={catalog}
+              busy={busy}
+              active={state?.source ?? ""}
+              onLoad={loadCatalog}
+              onImport={() => fileRef.current?.click()}
+              onSaved={() => scenarioRef.current?.click()}
+            />
+          )}
+          {page === "Optimization" && (
+            <OptimizationWorkspace
+              draft={config}
+              state={state}
+              snapshot={s}
+              onChange={setConfig}
+              onApply={reset}
+              onCompare={compareOptimization}
+              onInspect={(selection) => {
+                setSelected(selection);
+                setPage("Operations");
+              }}
+              busy={busy || job?.status === "running"}
+            />
+          )}
           {page === "Operations" &&
             (!state || !s || !m ? (
               <div className="empty">Connecting to simulation engine…</div>
             ) : (
               <>
+                {guideOpen && (
+                  <div className="guide-strip">
+                    <div className="guide-text">
+                      <strong>Start with a simple experiment</strong>
+                      <span>
+                        Load a four-way intersection, run light traffic, then
+                        increase demand. Watch queues form and compare
+                        fixed-time signals with optimization algorithms.
+                      </span>
+                    </div>
+                    <button
+                      className="ghost"
+                      onClick={() => {
+                        const entry = catalog.find((e) => e.id === "four-way");
+                        if (entry)
+                          void loadCatalog(entry, {
+                            ...config,
+                            demand: 0.5,
+                            autonomy: 0,
+                            strategy: "FIXED",
+                            optimization: legacyPolicy("FIXED"),
+                          });
+                      }}
+                    >
+                      Try four-way intersection
+                    </button>
+                    <button
+                      className="text-button"
+                      aria-label="Dismiss introduction"
+                      onClick={() => {
+                        setGuideOpen(false);
+                        localStorage.setItem("flow-guide-dismissed", "yes");
+                      }}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+                <QuickControls
+                  draft={config}
+                  active={state.config}
+                  onChange={setConfig}
+                  onDemand={applyDemand}
+                  onApply={reset}
+                  onLibrary={() => setPage("Scenarios")}
+                  onOptimization={() => setPage("Optimization")}
+                  onGuide={() => setGuideOpen((open) => !open)}
+                  busy={busy}
+                />
                 <div className="metrics-strip">
                   <Metric
                     label="Active vehicles"
@@ -637,13 +896,15 @@ function App() {
                     sub={m.exited + " completed trips"}
                   />
                   <Metric
-                    label="Mean travel time"
+                    label="Mean vehicle speed"
                     icon={Clock3}
-                    value={m.exited ? number(m.meanTravel, 1) : "—"}
-                    unit=" s"
+                    value={
+                      m.meanSpeed == null ? "—" : number(m.meanSpeed * 3.6, 1)
+                    }
+                    unit=" km/h"
                     sub={
                       m.exited
-                        ? "P95 " + number(m.p95Travel, 1) + " s"
+                        ? "Mean trip " + number(m.meanTravel, 1) + " s"
                         : "Awaiting completed trips"
                     }
                   />
@@ -655,10 +916,12 @@ function App() {
                     sub={m.stops + " stop events"}
                   />
                   <Metric
-                    label="Hard braking"
+                    label="Congested roads"
                     icon={Zap}
-                    value={number(m.hardBrakes)}
-                    sub="Deceleration below −3 m/s²"
+                    value={number(
+                      s.roads.filter((r) => r.occupancy > 0.42).length,
+                    )}
+                    sub={m.hardBrakes + " hard braking events"}
                   />
                 </div>
                 <div className="workspace">
@@ -668,7 +931,10 @@ function App() {
                       <div className="inline">
                         <span className="subtle">{state.source}</span>
                         <span className="tiny-tag">
-                          {strategies[state.config.strategy]}
+                          {effectivePolicy(state.config)
+                            .signalMode.replaceAll("_", " ")
+                            .toLowerCase()}{" "}
+                          · {effectivePolicy(state.config).algorithm}
                         </span>
                       </div>
                     }
@@ -687,13 +953,17 @@ function App() {
                               setLayers({ ...layers, [key]: !value })
                             }
                           />
-                          {key[0].toUpperCase() + key.slice(1)}
+                          {key === "details"
+                            ? "Road detail"
+                            : key[0].toUpperCase() + key.slice(1)}
                         </label>
                       ))}
                     </div>
                     <TrafficMap
                       network={state.network}
                       snapshot={s}
+                      running={state.running}
+                      speed={state.speed}
                       layers={layers}
                       onSelect={setSelected}
                       selected={selected}
@@ -733,15 +1003,25 @@ function App() {
                           }}
                         />
                       </span>
-                      <span className="subtle">30:00</span>
+                      <span className="subtle">
+                        {formatTime(Math.max(0, 1800 - s.time))} left
+                      </span>
+                      <span className="playback-status">
+                        {s.time >= 1800
+                          ? "Complete"
+                          : state.running
+                            ? "Running"
+                            : "Paused"}
+                      </span>
                       <Field label="Speed">
                         <select
+                          aria-label="Playback speed"
                           value={state.speed}
                           onChange={(e) =>
                             control(state.running, +e.target.value)
                           }
                         >
-                          {[1, 2, 4, 8, 16].map((v) => (
+                          {[0.25, 0.5, 1, 2, 4, 8, 16].map((v) => (
                             <option key={v} value={v}>
                               {v}×
                             </option>
@@ -784,6 +1064,35 @@ function App() {
                               <dd>{number(road.length)} m</dd>
                               <dt>Lanes</dt>
                               <dd>{road.lanes}</dd>
+                              {selected.lane !== undefined && (
+                                <>
+                                  <dt>Selected lane</dt>
+                                  <dd>
+                                    {selected.lane + 1} / {road.lanes}
+                                  </dd>
+                                  <dt>Vehicles in lane</dt>
+                                  <dd>
+                                    {
+                                      s.vehicles.filter(
+                                        (v) =>
+                                          v.road === road.id &&
+                                          v.lane === selected.lane,
+                                      ).length
+                                    }
+                                  </dd>
+                                  <dt>Queued in lane</dt>
+                                  <dd>
+                                    {
+                                      s.vehicles.filter(
+                                        (v) =>
+                                          v.road === road.id &&
+                                          v.lane === selected.lane &&
+                                          v.speed < 1,
+                                      ).length
+                                    }
+                                  </dd>
+                                </>
+                              )}
                               <dt>Speed limit</dt>
                               <dd>{number(road.speed * 3.6)} km/h</dd>
                               <dt>Mean speed</dt>
@@ -801,6 +1110,26 @@ function App() {
                                 {rv.closed ? "Closed" : "Open"}
                               </dd>
                             </dl>
+                            <RoadEvidence
+                              key={road.id}
+                              road={road}
+                              view={rv}
+                              network={state.network}
+                              snapshot={s}
+                              history={history}
+                              onEdit={(lanes, limit) => {
+                                if (
+                                  window.confirm(
+                                    "Apply infrastructure changes and restart this simulation?",
+                                  )
+                                )
+                                  void action("/infrastructure/edit", {
+                                    road: road.id,
+                                    lanes,
+                                    speed: limit,
+                                  });
+                              }}
+                            />
                             <div className="inspector-actions">
                               <button
                                 className={
@@ -882,6 +1211,34 @@ function App() {
                             <dd>{vehicle.destination}</dd>
                             <dt>Stopped delay</dt>
                             <dd>{number(vehicle.waiting, 1)} s</dd>
+                            <dt>Behavior</dt>
+                            <dd>
+                              {vehicle.behavior?.replaceAll("_", " ") ?? "—"}
+                            </dd>
+                            <dt>Gap ahead</dt>
+                            <dd>
+                              {vehicle.gapAhead == null
+                                ? "No leader"
+                                : number(vehicle.gapAhead, 1) + " m"}
+                            </dd>
+                            <dt>Potential stop reason</dt>
+                            <dd>{vehicle.stopReason || "—"}</dd>
+                            <dt>Platoon leader</dt>
+                            <dd>
+                              {vehicle.platoonLeader == null
+                                ? "—"
+                                : vehicle.platoonLeader}
+                            </dd>
+                            <dt>Remaining route</dt>
+                            <dd>{vehicle.route?.length ?? 0} roads</dd>
+                            <dt>Original route</dt>
+                            <dd>{vehicle.originalRoute?.length ?? 0} roads</dd>
+                            <dt>Last search cost</dt>
+                            <dd>{number(vehicle.routeCost ?? 0, 2)}</dd>
+                            <dt>Expanded nodes</dt>
+                            <dd>{vehicle.expandedNodes ?? 0}</dd>
+                            <dt>Routing decision</dt>
+                            <dd>{vehicle.routeReason ?? "Initial route"}</dd>
                           </dl>
                         ) : junction ? (
                           <>
@@ -896,13 +1253,75 @@ function App() {
                                   ? signal.clearance
                                     ? "All red"
                                     : "Green"
-                                  : "Uncontrolled"}
+                                  : junction.control === "STOP"
+                                    ? "All-way stop"
+                                    : junction.control === "YIELD"
+                                      ? "Yield priority"
+                                      : "Uncontrolled"}
                               </dd>
                               <dt>Green approach</dt>
                               <dd>{signal?.green ?? "—"}</dd>
                               <dt>Phase age</dt>
                               <dd>{number(signal?.phaseAge ?? 0, 1)} s</dd>
+                              <dt>Time remaining</dt>
+                              <dd>
+                                {signal?.phaseRemaining == null
+                                  ? "Adaptive / N/A"
+                                  : number(signal.phaseRemaining, 1) + " s"}
+                              </dd>
                             </dl>
+                            <div className="road-evidence">
+                              <h4>APPROACH QUEUES</h4>
+                              {Object.values(state.network.roads)
+                                .filter((r) => r.to === junction.id)
+                                .map((r) => {
+                                  const approach = s.roads.find(
+                                    (x) => x.id === r.id,
+                                  );
+                                  return (
+                                    <button
+                                      className="approach-row"
+                                      key={r.id}
+                                      onClick={() =>
+                                        setSelected({ kind: "road", id: r.id })
+                                      }
+                                    >
+                                      <span>
+                                        {r.from}
+                                        <small>
+                                          {signal
+                                            ? signal.clearance
+                                              ? "Clearance"
+                                              : signal.green === r.id
+                                                ? "Green"
+                                                : "Red"
+                                            : r.priority && r.priority > 1
+                                              ? "Priority approach"
+                                              : "Approach"}
+                                        </small>
+                                      </span>
+                                      <b>{approach?.queue ?? 0} queued</b>
+                                    </button>
+                                  );
+                                })}
+                              {signal?.decision && (
+                                <p className="panel-note">{signal.decision}</p>
+                              )}
+                              {signal?.candidateScores &&
+                                Object.keys(signal.candidateScores).length >
+                                  0 && (
+                                  <dl className="details">
+                                    {Object.entries(signal.candidateScores).map(
+                                      ([id, score]) => (
+                                        <React.Fragment key={id}>
+                                          <dt>{id}</dt>
+                                          <dd>{number(score, 2)}</dd>
+                                        </React.Fragment>
+                                      ),
+                                    )}
+                                  </dl>
+                                )}
+                            </div>
                             <div className="related">
                               <h4>Connected roads</h4>
                               {roadOptions
@@ -1094,6 +1513,9 @@ function App() {
                         setConfig({
                           ...config,
                           strategy: e.target.value as Strategy,
+                          optimization: legacyPolicy(
+                            e.target.value as Strategy,
+                          ),
                         })
                       }
                     >
@@ -1124,6 +1546,22 @@ function App() {
                       />
                     </Field>
                   </div>
+                  <button
+                    className="ghost full"
+                    onClick={async () => {
+                      if (
+                        (state?.running || (snapshot?.tick ?? 0) > 0) &&
+                        !window.confirm(
+                          "Load a custom grid and reset current vehicles?",
+                        )
+                      )
+                        return;
+                      const result = await action("/reset", { size, config });
+                      if (result) setPage("Operations");
+                    }}
+                  >
+                    Load custom grid
+                  </button>
                   <Field
                     label={
                       "Demand · " + config.demand.toFixed(2) + " vehicles/s"
@@ -1257,7 +1695,7 @@ function App() {
                     disabled={busy}
                     onClick={reset}
                   >
-                    <Play size={16} /> Initialize scenario
+                    <Play size={16} /> Apply configuration & restart
                   </button>
                   <hr />
                   <h3>Controlled strategy comparison</h3>
@@ -1553,6 +1991,13 @@ function App() {
                   </button>
                 </div>
               </Panel>
+              <PairBuilder
+                catalog={catalog}
+                currentNetwork={state?.network ?? null}
+                base={config}
+                onRun={pair}
+                busy={busy || job?.status === "running"}
+              />
             </div>
           )}
           {page === "Analytics" && (

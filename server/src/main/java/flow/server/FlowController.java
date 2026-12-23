@@ -23,6 +23,36 @@ public class FlowController {
     return service.state();
   }
 
+  @GetMapping("/catalog")
+  public java.util.List<ScenarioCatalog.Entry> catalog() {
+    return ScenarioCatalog.entries();
+  }
+
+  @PostMapping("/catalog")
+  public LiveService.State catalog(@RequestBody LiveService.CatalogRequest request) {
+    return service.catalog(request);
+  }
+
+  @PostMapping("/configure")
+  public LiveService.State configure(@RequestBody Simulation.Config config) {
+    return service.configure(config);
+  }
+
+  @PostMapping("/demand")
+  public LiveService.State demand(@RequestBody LiveService.DemandRequest request) {
+    return service.demand(request);
+  }
+
+  @PostMapping("/infrastructure/edit")
+  public LiveService.State editRoad(@RequestBody LiveService.RoadEdit request) {
+    return service.editRoad(request);
+  }
+
+  @PostMapping("/compare")
+  public LiveService.Job compare(@RequestBody LiveService.PairRequest request) {
+    return service.launchPair(request);
+  }
+
   @PostMapping("/reset")
   public LiveService.State reset(@RequestBody LiveService.RunRequest request) {
     return service.reset(request);

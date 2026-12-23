@@ -14,27 +14,53 @@ public class LiveService {
       Simulation.Config config,
       Simulation.Snapshot snapshot,
       boolean running,
-      int speed,
+      double speed,
       String source,
-      long generation) {}
+      long generation,
+      long revision) {}
 
-  public record Frame(long generation, Simulation.Snapshot snapshot, boolean running, int speed) {}
+  public record Frame(
+      long generation,
+      Simulation.Snapshot snapshot,
+      boolean running,
+      double speed,
+      Simulation.Config config,
+      long revision) {}
 
   public record RunRequest(Simulation.Config config, int size) {}
 
-  public record Control(boolean running, int speed) {}
+  public record Control(boolean running, double speed) {}
 
   public record ExperimentRequest(
       int ticks, int trials, long seed, double demand, double autonomy) {}
 
-  public record Job(String id, String status, List<Experiment.Trial> trials, String error) {}
+  public record CatalogRequest(String id, Simulation.Config config) {}
+
+  public record DemandRequest(double demand) {}
+
+  public record RoadEdit(String road, int lanes, double speed) {}
+
+  public record Variant(String networkId, Simulation.Config config) {}
+
+  public record PairRequest(Variant a, Variant b, int ticks, int trials, long seed) {}
+
+  public record Job(
+      String id,
+      String status,
+      List<Experiment.Trial> trials,
+      String error,
+      Object configuration) {}
 
   private Network network = Network.grid(5);
   private Simulation simulation = new Simulation(network, Simulation.Config.defaults());
   private String source = "Synthetic grid";
   private boolean running = false;
   private long generation = 0;
-  private int speed = 4;
+  private long revision;
+  private Frame cachedFrame;
+  private double speed = 1;
+  private double tickCredit;
+  private long lastAdvanceNanos;
   private final ExecutorService experiments = Executors.newSingleThreadExecutor();
   private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
   private final HistoryStore history;
@@ -46,11 +72,32 @@ public class LiveService {
 
   public synchronized State state() {
     return new State(
-        network, simulation.config, simulation.snapshot(), running, speed, source, generation);
+        network,
+        simulation.effectiveConfig(),
+        simulation.snapshot(),
+        running,
+        speed,
+        source,
+        generation,
+        revision);
   }
 
   public synchronized Frame frame() {
-    return new Frame(generation, simulation.snapshot(), running, speed);
+    if (cachedFrame != null
+        && cachedFrame.generation() == generation
+        && cachedFrame.revision() == revision
+        && cachedFrame.snapshot().tick() == simulation.tick()
+        && cachedFrame.running() == running
+        && cachedFrame.speed() == speed) return cachedFrame;
+    cachedFrame =
+        new Frame(
+            generation,
+            simulation.snapshot(),
+            running,
+            speed,
+            simulation.effectiveConfig(),
+            revision);
+    return cachedFrame;
   }
 
   public synchronized State reset(RunRequest request) {
@@ -60,18 +107,22 @@ public class LiveService {
         || request.config().demand() > 8
         || request.config().demand() * request.config().peakMultiplier() > 8)
       throw new IllegalArgumentException("Live limits: grid 2–12, demand 0–8");
-    network = Network.grid(request.size());
+    var graph = Network.grid(request.size());
+    var replacement = new Simulation(graph, request.config());
+    network = graph;
     source = "Synthetic grid";
-    simulation = new Simulation(network, request.config());
+    simulation = replacement;
     running = false;
     generation++;
     return state();
   }
 
   public synchronized State importNetwork(Network imported) {
+    var config = simulation.effectiveConfig();
+    var replacement = new Simulation(imported, config);
     network = imported;
     source = "OpenStreetMap geometry / synthetic demand";
-    simulation = new Simulation(imported, simulation.config);
+    simulation = replacement;
     running = false;
     generation++;
     return state();
@@ -87,12 +138,53 @@ public class LiveService {
 
   public synchronized Scenario scenario() {
     return new Scenario(
-        simulation.config,
+        simulation.effectiveConfig(),
         List.copyOf(network.junctions.values()),
         List.copyOf(network.roads.values()),
         network.originLat,
         network.originLon,
         simulation.snapshot().incidents());
+  }
+
+  private void validateLiveConfig(Simulation.Config config) {
+    if (config == null || config.demand() * Math.max(1, config.peakMultiplier()) > 8)
+      throw new IllegalArgumentException("Live demand including peak must be at most 8 vehicles/s");
+  }
+
+  public synchronized State catalog(CatalogRequest request) {
+    var item = ScenarioCatalog.get(request.id());
+    if (item.network() == null)
+      throw new IllegalArgumentException("Open the ring-road experiment for this scenario");
+    validateLiveConfig(request.config());
+    var replacement = new Simulation(item.network(), request.config());
+    network = item.network();
+    simulation = replacement;
+    source = item.name();
+    running = false;
+    generation++;
+    return state();
+  }
+
+  public synchronized State configure(Simulation.Config config) {
+    validateLiveConfig(config);
+    var incidents = simulation.snapshot().incidents();
+    var replacement = new Simulation(network, config);
+    for (var incident : incidents) replacement.incident(incident);
+    simulation = replacement;
+    running = false;
+    generation++;
+    return state();
+  }
+
+  public synchronized State demand(DemandRequest request) {
+    if (!Double.isFinite(request.demand())
+        || request.demand() < 0
+        || request.demand() * Math.max(1, simulation.config.peakMultiplier()) > 8)
+      throw new IllegalArgumentException(
+          "Live demand including peak must be between 0 and 8 vehicles/s");
+    simulation.setDemand(request.demand());
+    revision++;
+    return state();
   }
 
   public synchronized State load(Scenario scenario) {
@@ -129,6 +221,12 @@ public class LiveService {
     var existing = network.roads.get(roadId);
     if (existing == null || existing.lanes() >= 8)
       throw new IllegalArgumentException("Road missing or lane limit reached");
+    return editRoad(new RoadEdit(roadId, existing.lanes() + 1, existing.speed()));
+  }
+
+  public synchronized State editRoad(RoadEdit edit) {
+    var existing = network.roads.get(edit.road());
+    if (existing == null) throw new IllegalArgumentException("Unknown road");
     var roads = new ArrayList<>(network.roads.values());
     int index = roads.indexOf(existing);
     roads.set(
@@ -138,11 +236,18 @@ public class LiveService {
             existing.from(),
             existing.to(),
             existing.length(),
-            existing.speed(),
-            existing.lanes() + 1,
-            existing.shape()));
-    network = new Network(network.junctions.values(), roads, network.originLat, network.originLon);
-    simulation = new Simulation(network, simulation.config);
+            edit.speed(),
+            edit.lanes(),
+            existing.shape(),
+            existing.priority()));
+    var config = simulation.effectiveConfig();
+    var incidents = simulation.snapshot().incidents();
+    var graph =
+        new Network(network.junctions.values(), roads, network.originLat, network.originLon);
+    var replacement = new Simulation(graph, config);
+    for (var incident : incidents) replacement.incident(incident);
+    network = graph;
+    simulation = replacement;
     source = "Infrastructure variant";
     running = false;
     generation++;
@@ -150,20 +255,25 @@ public class LiveService {
   }
 
   public synchronized State control(Control control) {
-    if (control.speed() < 1 || control.speed() > 16)
-      throw new IllegalArgumentException("Speed 1–16");
+    if (!Double.isFinite(control.speed()) || control.speed() < 0.25 || control.speed() > 16)
+      throw new IllegalArgumentException("Playback speed 0.25–16");
+    if (!running || !control.running()) tickCredit = 0;
+    lastAdvanceNanos = System.nanoTime();
     running = control.running();
     speed = control.speed();
+    revision++;
     return state();
   }
 
   public synchronized State incident(Simulation.Incident incident) {
     simulation.incident(incident);
+    revision++;
     return state();
   }
 
   public synchronized State clear(String road) {
     simulation.clearIncident(road);
+    revision++;
     return state();
   }
 
@@ -172,11 +282,25 @@ public class LiveService {
     return state();
   }
 
-  @Scheduled(fixedDelay = 250)
+  @Scheduled(fixedRate = 50)
   public synchronized void advance() {
-    if (!running) return;
-    for (int i = 0; i < speed && simulation.time() < 1800; i++) simulation.step();
-    if (simulation.time() >= 1800) running = false;
+    long now = System.nanoTime();
+    if (!running) {
+      tickCredit = 0;
+      lastAdvanceNanos = now;
+      return;
+    }
+    // Accumulate real elapsed time while keeping the simulation's fixed 0.25 s step.
+    double elapsed = Math.min(0.25, (now - lastAdvanceNanos) / 1_000_000_000.0);
+    lastAdvanceNanos = now;
+    tickCredit += elapsed * speed / Simulation.DT;
+    int ticks = Math.min(16, (int) tickCredit);
+    tickCredit -= ticks;
+    for (int i = 0; i < ticks && simulation.time() < 1800; i++) simulation.step();
+    if (simulation.time() >= 1800) {
+      running = false;
+      tickCredit = 0;
+    }
   }
 
   public synchronized Job launch(ExperimentRequest request) {
@@ -192,31 +316,76 @@ public class LiveService {
         || request.autonomy() > 1)
       throw new IllegalArgumentException(
           "Experiment limits: ticks 40–2400, trials 1–5, demand 0–5");
+    Network captured = network;
+    return submit(
+        () ->
+            Experiment.run(
+                captured,
+                request.ticks(),
+                request.trials(),
+                request.seed(),
+                request.demand(),
+                request.autonomy()),
+        Map.of("request", request, "network", captured),
+        captured);
+  }
+
+  private Network variantNetwork(Variant variant) {
+    if (variant == null
+        || variant.config() == null
+        || variant.config().demand() * Math.max(1, variant.config().peakMultiplier()) > 5)
+      throw new IllegalArgumentException(
+          "Comparison variant demand including peak must be at most 5 vehicles/s");
+    if ("current".equals(variant.networkId())) return network;
+    var graph = ScenarioCatalog.get(variant.networkId()).network();
+    if (graph == null)
+      throw new IllegalArgumentException("Choose a road network for A/B comparison");
+    return graph;
+  }
+
+  public synchronized Job launchPair(PairRequest request) {
+    if (request.ticks() < 40
+        || request.ticks() > 2400
+        || request.trials() < 1
+        || request.trials() > 5)
+      throw new IllegalArgumentException("Comparison limits: ticks 40–2400 and trials 1–5");
+    var a = variantNetwork(request.a());
+    var b = variantNetwork(request.b());
+    return submit(
+        () ->
+            Experiment.compare(
+                a,
+                request.a().config(),
+                b,
+                request.b().config(),
+                request.ticks(),
+                request.trials(),
+                request.seed()),
+        Map.of("request", request, "networkA", a, "networkB", b),
+        a);
+  }
+
+  private Job submit(
+      java.util.function.Supplier<List<Experiment.Trial>> computation,
+      Object request,
+      Network captured) {
     if (jobs.values().stream().anyMatch(j -> j.status().equals("running")))
       throw new IllegalStateException("An experiment is already running");
     if (jobs.size() >= 20) {
       jobs.keySet().stream().findFirst().ifPresent(jobs::remove);
     }
     var id = UUID.randomUUID().toString();
-    var job = new Job(id, "running", List.of(), null);
+    var job = new Job(id, "running", List.of(), null, request);
     jobs.put(id, job);
-    Network captured = network;
     experiments.submit(
         () -> {
           try {
-            var trials =
-                Experiment.run(
-                    captured,
-                    request.ticks(),
-                    request.trials(),
-                    request.seed(),
-                    request.demand(),
-                    request.autonomy());
-            var complete = new Job(id, "complete", trials, null);
+            var trials = computation.get();
+            var complete = new Job(id, "complete", trials, null, request);
             history.save(complete, request, captured);
             jobs.put(id, complete);
           } catch (Exception e) {
-            jobs.put(id, new Job(id, "failed", List.of(), e.getMessage()));
+            jobs.put(id, new Job(id, "failed", List.of(), e.getMessage(), request));
           }
         });
     return job;

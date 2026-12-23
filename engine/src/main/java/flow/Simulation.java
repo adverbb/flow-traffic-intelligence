@@ -25,7 +25,35 @@ public final class Simulation {
       Double fixedGreenSeconds,
       Double peakMultiplier,
       Double peakStart,
-      Double peakDuration) {
+      Double peakDuration,
+      Optimization optimization) {
+    public Config(
+        long seed,
+        double demand,
+        double autonomy,
+        Strategy strategy,
+        double latency,
+        boolean communication,
+        int platoonSize,
+        Double fixedGreenSeconds,
+        Double peakMultiplier,
+        Double peakStart,
+        Double peakDuration) {
+      this(
+          seed,
+          demand,
+          autonomy,
+          strategy,
+          latency,
+          communication,
+          platoonSize,
+          fixedGreenSeconds,
+          peakMultiplier,
+          peakStart,
+          peakDuration,
+          null);
+    }
+
     public Config(
         long seed,
         double demand,
@@ -49,6 +77,7 @@ public final class Simulation {
     }
 
     public Config {
+      if (optimization == null && strategy != null) optimization = Optimization.legacy(strategy);
       fixedGreenSeconds = fixedGreenSeconds == null ? 18 : fixedGreenSeconds;
       peakMultiplier = peakMultiplier == null ? 1 : peakMultiplier;
       peakStart = peakStart == null ? 60 : peakStart;
@@ -102,7 +131,17 @@ public final class Simulation {
       double acceleration,
       String destination,
       String driver,
-      double waiting) {}
+      double waiting,
+      List<String> route,
+      List<String> originalRoute,
+      Double gapAhead,
+      String behavior,
+      String stopReason,
+      Long platoonLeader,
+      boolean yielding,
+      double routeCost,
+      int expandedNodes,
+      String routeReason) {}
 
   public record RoadView(
       String id,
@@ -111,9 +150,25 @@ public final class Simulation {
       double occupancy,
       double speed,
       boolean closed,
-      double severity) {}
+      double severity,
+      int capacity,
+      long entries,
+      long exits,
+      double inflow,
+      double outflow,
+      double congestedSeconds,
+      long brakingEvents,
+      int maxQueue,
+      Double routingWeight) {}
 
-  public record SignalView(String junction, String green, boolean clearance, double phaseAge) {}
+  public record SignalView(
+      String junction,
+      String green,
+      boolean clearance,
+      double phaseAge,
+      Double phaseRemaining,
+      Map<String, Double> candidateScores,
+      String decision) {}
 
   public record Metrics(
       long requested,
@@ -137,7 +192,16 @@ public final class Simulation {
       double maxWait,
       Map<String, Double> groupTravel,
       Map<String, Double> roadDelay,
-      Map<String, Long> travelHistogram) {}
+      Map<String, Long> travelHistogram,
+      Double meanSpeed,
+      Integer maxQueue,
+      Long totalProcessingNanos,
+      Long signalChanges,
+      Long reroutes,
+      Long platoonFormations,
+      Long platoonDissolutions,
+      Long mergeRequests,
+      Long cooperativeMerges) {}
 
   public record Event(double time, String type, String entity, String detail) {}
 
@@ -166,12 +230,24 @@ public final class Simulation {
         lastRoute = -30,
         perceivedGap = 1e6,
         perceivedSpeed = 0,
-        lastSense = -10;
+        lastSense = -10,
+        stopSince = -1,
+        yieldUntil = -1,
+        lastCoopEvent = -10;
+    final List<String> originalRoute;
+    long platoonLeader = -1;
+    long mergeRequested = -1;
+    int mergeRequestedLane = -1;
+    double mergeRequestTime = -1;
+    double routeCost;
+    int expandedNodes;
+    String routeReason = "Initial shortest path";
 
     Vehicle(Demand d, Driver driver, List<String> route, int lane) {
       this.demand = d;
       this.driver = driver;
       this.route = route;
+      this.originalRoute = route;
       this.lane = lane;
     }
 
@@ -185,6 +261,9 @@ public final class Simulation {
     double age;
     boolean clearance;
     final double[] red;
+    double lastDecision = -10;
+    Map<String, Double> scores = Map.of();
+    String decision = "Initial phase";
 
     Signal(int size) {
       red = new double[size];
@@ -194,17 +273,46 @@ public final class Simulation {
   public final Network network;
   public final Config config;
   private final Router router;
+  private final Optimization policy;
+  private final double minRoadSpeed;
   private final Random rng;
   private final List<String> nodes;
+  private final List<String> origins, destinations;
+  private final Set<String> explicitConflictNodes;
+  private final boolean terminalDemand;
+  private double liveDemand;
   private final Map<String, List<List<Vehicle>>> lanes = new LinkedHashMap<>();
   private final Map<String, Signal> signals = new LinkedHashMap<>();
   private final Map<String, Incident> incidents = new LinkedHashMap<>();
   private final Map<String, Double> crossingUntil = new HashMap<>();
   private final Map<String, Double> roadDelay = new LinkedHashMap<>();
+
+  private static final class RoadStats {
+    long entries, exits, brakingEvents;
+    double congestedSeconds;
+    int maxQueue;
+  }
+
+  private final Map<String, RoadStats> roadStats = new LinkedHashMap<>();
   private final ArrayDeque<Demand> pending = new ArrayDeque<>();
   private final ArrayDeque<Event> events = new ArrayDeque<>();
+  private long signalChanges,
+      reroutes,
+      platoonFormations,
+      platoonDissolutions,
+      mergeRequests,
+      cooperativeMerges;
 
   private void event(String type, String entity, String detail) {
+    switch (type) {
+      case "PHASE" -> signalChanges++;
+      case "REROUTE" -> reroutes++;
+      case "PLATOON_FORMED" -> platoonFormations++;
+      case "PLATOON_DISSOLVED" -> platoonDissolutions++;
+      case "MERGE_REQUEST" -> mergeRequests++;
+      case "COOPERATIVE_MERGE" -> cooperativeMerges++;
+      default -> {}
+    }
     if (events.size() >= 200) events.removeFirst();
     events.addLast(new Event(time(), type, entity, detail));
   }
@@ -212,26 +320,93 @@ public final class Simulation {
   private final ArrayList<Double> completed = new ArrayList<>();
   private final Map<String, double[]> groups = new TreeMap<>();
   private long tick, requested, entered, stops, brakes, messages, routeNanos, processingNanos;
-  private double distance, delay, congestion, maxWait, demandCredit;
+  private double distance, delay, congestion, maxWait, demandCredit, vehicleSeconds;
+  private long totalProcessingNanos;
 
   public Simulation(Network network, Config config) {
     this.network = Objects.requireNonNull(network);
     this.config = Objects.requireNonNull(config);
     this.router = new Router(network);
+    policy = config.optimization();
+    minRoadSpeed = network.roads.values().stream().mapToDouble(Network.Road::speed).min().orElse(1);
     this.rng = new Random(config.seed());
     this.nodes = new ArrayList<>(network.junctions.keySet());
+    var explicit = new LinkedHashSet<String>();
+    network
+        .junctions
+        .values()
+        .forEach(
+            n -> {
+              if (n.control() == Network.Control.STOP
+                  || n.control() == Network.Control.YIELD
+                  || n.control() == Network.Control.UNCONTROLLED) explicit.add(n.id());
+            });
+    explicitConflictNodes = Collections.unmodifiableSet(explicit);
+    liveDemand = config.demand();
+    var inputs = new ArrayList<String>();
+    var outputs = new ArrayList<String>();
+    for (var n : network.junctions.values())
+      if (n.terminal()) {
+        if (!network.outgoing.get(n.id()).isEmpty())
+          for (int i = 0; i < n.sourceWeight(); i++) inputs.add(n.id());
+        if (!network.incoming.get(n.id()).isEmpty()) outputs.add(n.id());
+      }
+    terminalDemand = !inputs.isEmpty() && !outputs.isEmpty();
+    origins = List.copyOf(inputs);
+    destinations = List.copyOf(outputs);
     for (var r : network.roads.values()) {
       var ls = new ArrayList<List<Vehicle>>();
       for (int i = 0; i < r.lanes(); i++) ls.add(new ArrayList<>());
       lanes.put(r.id(), ls);
       roadDelay.put(r.id(), 0.0);
+      roadStats.put(r.id(), new RoadStats());
     }
     for (var n : nodes) {
       var neighbors = new HashSet<String>();
       network.incoming.get(n).forEach(r -> neighbors.add(r.from()));
       network.outgoing.get(n).forEach(r -> neighbors.add(r.to()));
-      if (network.incoming.get(n).size() > 1 && neighbors.size() > 2)
+      var control = network.junctions.get(n).control();
+      if (network.incoming.get(n).size() > 1
+          && (control == Network.Control.SIGNAL
+              || control == Network.Control.AUTO && neighbors.size() > 2))
         signals.put(n, new Signal(network.incoming.get(n).size()));
+    }
+    if (policy.signalMode() == Optimization.SignalMode.COORDINATED) configureOffsets();
+  }
+
+  private void configureOffsets() {
+    var approaches = new LinkedHashMap<String, Integer>();
+    for (var id : signals.keySet()) {
+      var incoming = network.incoming.get(id);
+      for (int i = 0; i < incoming.size(); i++) {
+        var r = incoming.get(i);
+        if (r.priority() >= 2
+            && network.junctions.get(r.from()).x() < network.junctions.get(id).x()) {
+          approaches.put(id, i);
+          break;
+        }
+      }
+    }
+    if (approaches.size() < 2)
+      throw new IllegalArgumentException(
+          "Green-wave coordination requires at least two signalized corridor intersections");
+    double origin =
+        approaches.keySet().stream()
+            .mapToDouble(id -> network.junctions.get(id).x())
+            .min()
+            .orElse(0);
+    double slot = config.fixedGreenSeconds() + 1.5;
+    for (var e : approaches.entrySet()) {
+      var signal = signals.get(e.getKey());
+      double offset = (network.junctions.get(e.getKey()).x() - origin) / policy.progressionSpeed();
+      double cycle = slot * signal.red.length;
+      double position = ((e.getValue() * slot + 1.5 - offset) % cycle + cycle) % cycle;
+      signal.phase = (int) (position / slot);
+      double within = position % slot;
+      signal.clearance = within < 1.5;
+      signal.age = signal.clearance ? within : within - 1.5;
+      signal.decision =
+          "Eastbound progression offset " + String.format(Locale.ROOT, "%.1f s", offset);
     }
   }
 
@@ -255,6 +430,33 @@ public final class Simulation {
     return tick * DT;
   }
 
+  public long tick() {
+    return tick;
+  }
+
+  public void setDemand(double rate) {
+    if (!Double.isFinite(rate) || rate < 0 || rate > 30 || rate * config.peakMultiplier() > 30)
+      throw new IllegalArgumentException("Invalid demand");
+    liveDemand = rate;
+    event("DEMAND", "network", "Demand changed to " + rate + " vehicles/s");
+  }
+
+  public Config effectiveConfig() {
+    return new Config(
+        config.seed(),
+        liveDemand,
+        config.autonomy(),
+        config.strategy(),
+        config.latency(),
+        config.communication(),
+        config.platoonSize(),
+        config.fixedGreenSeconds(),
+        config.peakMultiplier(),
+        config.peakStart(),
+        config.peakDuration(),
+        policy);
+  }
+
   private boolean closed(String road) {
     var i = incidents.get(road);
     return i != null && i.closed();
@@ -267,11 +469,17 @@ public final class Simulation {
   private double weight(Network.Road road, boolean dynamic) {
     if (closed(road.id())) return Double.POSITIVE_INFINITY;
     var incident = incidents.get(road.id());
-    double severity = incident == null ? 0 : incident.severity();
+    double severity = incident == null || !policy.avoidIncidents() ? 0 : incident.severity();
     double occupancy = (double) count(road.id()) / road.capacity();
+    if (policy.routingMode() == Optimization.RoutingMode.STATIC_DISTANCE)
+      return road.length() / minRoadSpeed * (1 + 3 * severity);
     return road.length()
         / road.speed()
-        * (1 + 3 * severity + (dynamic ? 3 * occupancy * occupancy + occupancy : 0));
+        * (1
+            + 3 * severity
+            + (dynamic
+                ? policy.congestionSensitivity() * (3 * occupancy * occupancy + occupancy)
+                : 0));
   }
 
   private Optional<Router.Route> route(String from, String to, boolean dynamic, long id) {
@@ -280,13 +488,13 @@ public final class Simulation {
         r ->
             weight(r, dynamic)
                 * (dynamic ? 1 + 0.10 * ((id * 31 + r.id().hashCode()) & 15) / 15.0 : 1);
-    var result = router.find(from, to, Router.Algorithm.ASTAR, cost);
+    var result = router.find(from, to, policy.algorithm(), cost);
     routeNanos += System.nanoTime() - start;
     return result;
   }
 
   private boolean dynamic() {
-    return config.strategy() == Strategy.ROUTING || config.strategy() == Strategy.PRESSURE;
+    return policy.dynamic();
   }
 
   private int entryLane(String road) {
@@ -308,7 +516,7 @@ public final class Simulation {
 
   private Driver driver(Demand d) {
     if (d.kind() < config.autonomy())
-      return config.strategy() == Strategy.COOPERATIVE || config.strategy() == Strategy.PRESSURE
+      return policy.cooperative() && d.human() < policy.cooperationParticipation()
           ? Driver.COOPERATIVE
           : Driver.AUTONOMOUS;
     return d.human() < 0.25
@@ -322,14 +530,22 @@ public final class Simulation {
         time() >= config.peakStart() && time() < config.peakStart() + config.peakDuration()
             ? config.peakMultiplier()
             : 1;
-    demandCredit += config.demand() * multiplier * DT;
+    demandCredit += liveDemand * multiplier * DT;
     while (demandCredit >= 1) {
       demandCredit--;
-      int a = rng.nextInt(nodes.size()), b = rng.nextInt(nodes.size() - 1);
-      if (b >= a) b++;
-      pending.add(
-          new Demand(
-              ++requested, nodes.get(a), nodes.get(b), rng.nextDouble(), rng.nextDouble(), time()));
+      String from, to;
+      if (terminalDemand) {
+        from = origins.get(rng.nextInt(origins.size()));
+        var choices = destinations.stream().filter(n -> !n.equals(from)).toList();
+        if (choices.isEmpty()) continue;
+        to = choices.get(rng.nextInt(choices.size()));
+      } else {
+        int a = rng.nextInt(nodes.size()), b = rng.nextInt(nodes.size() - 1);
+        if (b >= a) b++;
+        from = nodes.get(a);
+        to = nodes.get(b);
+      }
+      pending.add(new Demand(++requested, from, to, rng.nextDouble(), rng.nextDouble(), time()));
     }
     int attempts = Math.min(100, pending.size());
     for (int i = 0; i < attempts; i++) {
@@ -345,7 +561,11 @@ public final class Simulation {
         pending.addLast(d);
         continue;
       }
-      lanes.get(roads.get(0)).get(lane).add(new Vehicle(d, driver(d), roads, lane));
+      var v = new Vehicle(d, driver(d), roads, lane);
+      v.routeCost = path.get().cost();
+      v.expandedNodes = path.get().expanded();
+      lanes.get(roads.get(0)).get(lane).add(v);
+      roadStats.get(roads.get(0)).entries++;
       entered++;
     }
   }
@@ -378,34 +598,82 @@ public final class Simulation {
         continue;
       }
       boolean adaptive =
-          config.strategy() == Strategy.ADAPTIVE || config.strategy() == Strategy.PRESSURE;
-      if (signal.age < (adaptive ? 7 : config.fixedGreenSeconds())) continue;
+          policy.signalMode() == Optimization.SignalMode.ADAPTIVE
+              || policy.signalMode() == Optimization.SignalMode.LEGACY_PRESSURE
+              || policy.signalMode() == Optimization.SignalMode.MAX_PRESSURE;
+      if (signal.age < (adaptive ? policy.minGreen() : config.fixedGreenSeconds())) continue;
+      if (adaptive && time() - signal.lastDecision < policy.decisionInterval()) continue;
+      signal.lastDecision = time();
       int next = (signal.phase + 1) % roads.size();
       if (adaptive) {
         double best = -Double.MAX_VALUE;
+        var scores = new LinkedHashMap<String, Double>();
         for (int i = 0; i < roads.size(); i++) {
           var r = roads.get(i);
           double score =
-              queue(r.id()) + 0.08 * waiting(r.id()) + 0.2 * count(r.id()) + 0.05 * signal.red[i];
-          if (config.strategy() == Strategy.PRESSURE) {
+              policy.queueWeight() * queue(r.id())
+                  + 0.08 * waiting(r.id())
+                  + 0.2 * count(r.id())
+                  + 0.05 * signal.red[i];
+          if (policy.signalMode() == Optimization.SignalMode.LEGACY_PRESSURE) {
             double downstream = 0;
             for (var out : network.outgoing.get(r.to()))
               downstream += count(out.id()) / (double) out.capacity();
             score -= downstream * 5;
           }
-          if (signal.red[i] >= 65) score += 10000 + signal.red[i];
-          if (i == signal.phase && signal.age >= 30) continue;
+          if (policy.signalMode() == Optimization.SignalMode.MAX_PRESSURE) {
+            int upstreamQueue = 0;
+            double downstreamEquivalent = 0;
+            for (var lane : lanes.get(r.id()))
+              for (var v : lane)
+                if (v.speed < 1) {
+                  upstreamQueue++;
+                  downstreamEquivalent +=
+                      v.index + 1 < v.route.size()
+                          ? queue(v.route.get(v.index + 1))
+                              * r.capacity()
+                              / (double) network.roads.get(v.route.get(v.index + 1)).capacity()
+                          : 0;
+                }
+            // Normalize downstream backlog by link capacity and weight it by
+            // the queued turn intentions. Lanes proxy approach saturation flow.
+            double pressure =
+                upstreamQueue - (upstreamQueue > 0 ? downstreamEquivalent / upstreamQueue : 0);
+            score =
+                policy.queueWeight() * r.lanes() * pressure
+                    + .05 * signal.red[i]
+                    + .02 * waiting(r.id());
+          }
+          if (signal.red[i] >= policy.maxRed()) score += 10000 + signal.red[i];
+          scores.put(r.id(), score);
+          if (i == signal.phase && signal.age >= policy.maxGreen()) continue;
           if (score > best) {
             best = score;
             next = i;
           }
         }
+        signal.scores = Collections.unmodifiableMap(scores);
+        signal.decision =
+            "Selected "
+                + roads.get(next).id()
+                + " by "
+                + policy.signalMode().name().toLowerCase(Locale.ROOT)
+                + " score "
+                + String.format(Locale.ROOT, "%.2f", best)
+                + ", queue "
+                + queue(roads.get(next).id());
       }
       if (next != signal.phase) {
+        if (!adaptive) signal.decision = "Scheduled green on " + roads.get(next).id();
         signal.phase = next;
         signal.clearance = true;
         signal.age = 0;
-        event("PHASE", e.getKey(), "All red before green on " + roads.get(next).id());
+        event(
+            "PHASE",
+            e.getKey(),
+            "All red before green on "
+                + roads.get(next).id()
+                + (adaptive ? " · " + signal.decision : ""));
       }
     }
   }
@@ -416,10 +684,55 @@ public final class Simulation {
         || !s.clearance && network.incoming.get(road.to()).get(s.phase).id().equals(road.id());
   }
 
+  private boolean hasExplicitConflictRule(String junction) {
+    return explicitConflictNodes.contains(junction);
+  }
+
+  /**
+   * Reserve one candidate per unsignalized conflict zone before advancing any lane. Stop approaches
+   * use observed stop-arrival time. Yield approaches use the configured priority and a 2.5-second
+   * approach lookahead. Ties are stable by vehicle ID.
+   */
+  private Map<String, Long> crossingCandidates() {
+    var winners = new HashMap<String, Long>();
+    for (var id : explicitConflictNodes) {
+      var node = network.junctions.get(id);
+      Vehicle best = null;
+      double bestScore = Double.NEGATIVE_INFINITY;
+      for (var r : network.incoming.get(node.id()))
+        for (var lane : lanes.get(r.id())) {
+          if (lane.isEmpty()) continue;
+          var v = lane.getFirst();
+          double remaining = r.length() - v.position;
+          if (node.control() == Network.Control.STOP
+              && remaining <= 5
+              && v.speed < .5
+              && v.stopSince < 0) v.stopSince = time();
+          if (remaining > Math.max(5, v.speed * 2.5)) continue;
+          if (node.control() == Network.Control.STOP
+              && (v.stopSince < 0 || time() - v.stopSince < 1)) continue;
+          if (v.index + 1 < v.route.size() && entryLane(v.route.get(v.index + 1)) < 0) continue;
+          double score =
+              node.control() == Network.Control.STOP
+                  ? -v.stopSince
+                  : (node.control() == Network.Control.YIELD ? r.priority() * 100 : 0)
+                      - remaining / Math.max(1, v.speed);
+          if (best == null
+              || score > bestScore
+              || score == bestScore && v.demand.id() < best.demand.id()) {
+            best = v;
+            bestScore = score;
+          }
+        }
+      if (best != null) winners.put(node.id(), best.demand.id());
+    }
+    return winners;
+  }
+
   private void reroute(Vehicle v, Network.Road r) {
     if (v.index + 1 >= v.route.size()) return;
     boolean blocked = closed(v.route.get(v.index + 1));
-    if (!blocked && (!dynamic() || time() - v.lastRoute < 25)) return;
+    if (!blocked && (!dynamic() || time() - v.lastRoute < policy.rerouteInterval())) return;
     if (blocked && time() - v.lastRoute < 3) return;
     v.lastRoute = time();
     var newPath = route(r.to(), v.demand.to(), dynamic(), v.demand.id());
@@ -427,15 +740,55 @@ public final class Simulation {
     double old = 0;
     for (int i = v.index + 1; i < v.route.size(); i++)
       old += weight(network.roads.get(v.route.get(i)), dynamic());
-    if (blocked || newPath.get().cost() < old * 0.85) {
+    if (blocked || newPath.get().cost() < old * (1 - policy.minimumImprovement())) {
       var updated = new ArrayList<>(v.route.subList(0, v.index + 1));
       updated.addAll(newPath.get().roads());
       v.route = List.copyOf(updated);
+      v.routeCost = newPath.get().cost();
+      v.expandedNodes = newPath.get().expanded();
+      v.routeReason = blocked ? "Closed downstream road" : "Lower estimated remaining-route cost";
+      event(
+          "REROUTE",
+          Long.toString(v.demand.id()),
+          blocked
+              ? "Closed downstream road: route recalculated"
+              : "Estimated route cost improved by "
+                  + String.format(Locale.ROOT, "%.1f%%", 100 * (old - newPath.get().cost()) / old));
     }
   }
 
   private double gap(Vehicle v, Vehicle ahead, double boundary) {
     return ahead == null ? boundary - v.position : ahead.position - LENGTH - v.position;
+  }
+
+  private boolean communicates(Vehicle v, Vehicle other) {
+    if (!config.communication()
+        || config.latency() > .5
+        || v.driver != Driver.COOPERATIVE
+        || other.driver != Driver.COOPERATIVE) return false;
+    long hash = 31L * v.demand.id() + 17L * other.demand.id() + tick * 2654435761L;
+    return Math.floorMod(hash ^ (hash >>> 16), 10000) / 10000.0 < policy.reliability();
+  }
+
+  private void requestMerge(Vehicle v, Vehicle follower, double rear, double gain, int target) {
+    if (!policy.cooperativeMerging()
+        || follower == null
+        || !communicates(v, follower)
+        || gain <= .4
+        || Math.abs(rear) > policy.mergeRange()
+        || time() - v.lastCoopEvent < 2) return;
+    // Hold an accepted request long enough for braking to open physical space.
+    // The actual transfer remains subject to the same front/rear safety tests.
+    follower.yieldUntil = Math.max(follower.yieldUntil, time() + 3.5);
+    v.mergeRequested = follower.demand.id();
+    v.mergeRequestedLane = target;
+    v.mergeRequestTime = time();
+    v.lastCoopEvent = time();
+    messages++;
+    event(
+        "MERGE_REQUEST",
+        Long.toString(v.demand.id()),
+        "Vehicle " + follower.demand.id() + " accepted a gap-creation request");
   }
 
   private void changeLanes(Network.Road r) {
@@ -445,6 +798,10 @@ public final class Simulation {
     for (var l : ls) candidates.addAll(l);
     for (var v : candidates) {
       if (time() - v.lastChange < 5 || r.length() - v.position < 18) continue;
+      if (v.mergeRequested >= 0 && time() - v.mergeRequestTime > 6) {
+        v.mergeRequested = -1;
+        v.mergeRequestedLane = -1;
+      }
       var old = ls.get(v.lane);
       int i = old.indexOf(v);
       var lead = i == 0 ? null : old.get(i - 1);
@@ -453,6 +810,7 @@ public final class Simulation {
               v.speed, r.speed(), gap(v, lead, 1e6), lead == null ? r.speed() : lead.speed);
       for (int target = 0; target < ls.size(); target++) {
         if (Math.abs(target - v.lane) != 1) continue;
+        if (v.mergeRequested >= 0 && target != v.mergeRequestedLane) continue;
         var dest = ls.get(target);
         int j = 0;
         while (j < dest.size() && dest.get(j).position > v.position) j++;
@@ -460,13 +818,23 @@ public final class Simulation {
         var behind = j == dest.size() ? null : dest.get(j);
         double front = gap(v, ahead, 1e6),
             rear = behind == null ? 1e6 : v.position - LENGTH - behind.position;
-        if (front < SAFETY || rear < SAFETY) continue;
+        if (front < SAFETY) continue;
         double newAccel =
             v.driver.idm(v.speed, r.speed(), front, ahead == null ? r.speed() : ahead.speed);
+        if (rear < SAFETY
+            || policy.cooperativeMerging()
+                && v.driver == Driver.COOPERATIVE
+                && rear < policy.mergeGap()) {
+          requestMerge(v, behind, rear, newAccel - current, target);
+          continue;
+        }
         double impact = 0;
         if (behind != null) {
           double after = behind.driver.idm(behind.speed, r.speed(), rear, v.speed);
-          if (after < -3) continue;
+          if (after < -3) {
+            requestMerge(v, behind, rear, newAccel - current, target);
+            continue;
+          }
           impact =
               after
                   - behind.driver.idm(
@@ -475,11 +843,23 @@ public final class Simulation {
                       gap(behind, ahead, 1e6),
                       ahead == null ? r.speed() : ahead.speed);
         }
-        if (newAccel - current + 0.3 * impact > 0.4) {
+        boolean negotiated =
+            v.mergeRequested >= 0
+                && v.mergeRequestedLane == target
+                && time() - v.mergeRequestTime <= 6;
+        if (newAccel - current + 0.3 * impact > (negotiated ? 0 : 0.4)) {
           old.remove(v);
           dest.add(j, v);
           v.lane = target;
           v.lastChange = time();
+          if (negotiated) {
+            event(
+                "COOPERATIVE_MERGE",
+                Long.toString(v.demand.id()),
+                "Completed a safe lane change after requesting a gap");
+          }
+          v.mergeRequested = -1;
+          v.mergeRequestedLane = -1;
           break;
         }
       }
@@ -493,6 +873,7 @@ public final class Simulation {
     spawn();
     signalUpdate();
     for (var r : network.roads.values()) changeLanes(r);
+    var candidates = crossingCandidates();
     var transfers = new ArrayList<Transfer>();
     var used = new HashSet<String>();
     var reserved = new HashSet<String>();
@@ -501,7 +882,11 @@ public final class Simulation {
       var incident = incidents.get(r.id());
       double limit =
           r.speed() * (incident == null ? 1 : Math.max(0.15, 1 - 0.75 * incident.severity()));
-      if (count(r.id()) > 0 && queue(r.id()) > 0) congestion += DT;
+      var stats = roadStats.get(r.id());
+      if (queue(r.id()) > 0) {
+        congestion += DT;
+        stats.congestedSeconds += DT;
+      }
       for (var lane : ls) {
         Vehicle front = null;
         int platoonDepth = 0;
@@ -514,32 +899,64 @@ public final class Simulation {
           int target = finish ? -1 : entryLane(next);
           boolean permit =
               green(r)
+                  && (!hasExplicitConflictRule(r.to())
+                      || Objects.equals(candidates.get(r.to()), v.demand.id()))
                   && time() >= crossingUntil.getOrDefault(r.to(), 0.0)
                   && !used.contains(r.to())
                   && (finish || target >= 0 && !reserved.contains(next + "#" + target));
           double boundary = permit ? r.length() + 100 : r.length();
           double separation = gap(v, front, boundary);
           double leadSpeed = front == null ? (permit ? limit : 0) : front.speed;
-          if (time() - v.lastSense >= v.driver.reaction) {
+          double reaction =
+              v.driver == Driver.COOPERATIVE
+                  ? policy.autonomousReaction() / 2
+                  : v.driver == Driver.AUTONOMOUS
+                      ? policy.autonomousReaction()
+                      : v.driver.reaction * policy.humanReactionScale();
+          if (time() - v.lastSense >= reaction) {
             v.perceivedGap = separation;
             v.perceivedSpeed = leadSpeed;
             v.lastSense = time();
           }
           double headway = v.driver.headway;
           boolean coordinated =
-              config.communication()
-                  && config.latency() <= 0.5
-                  && v.driver == Driver.COOPERATIVE
-                  && front != null
-                  && front.driver == Driver.COOPERATIVE
+              front != null
+                  && communicates(v, front)
                   && platoonDepth < config.platoonSize()
-                  && v.position + LENGTH + 40 > front.position;
+                  && v.position + LENGTH + policy.platoonDistance() > front.position;
           if (!coordinated && v.driver == Driver.COOPERATIVE) headway = Driver.AUTONOMOUS.headway;
-          double a = v.driver.idm(v.speed, limit, v.perceivedGap, v.perceivedSpeed, headway);
+          double a =
+              v.driver.idm(
+                  v.speed,
+                  limit,
+                  v.perceivedGap,
+                  v.perceivedSpeed,
+                  headway * policy.headwayScale());
           if (coordinated) {
             a = Math.max(-8, Math.min(v.driver.acceleration, a + 0.35 * front.acceleration));
             messages++;
+            if (v.platoonLeader != front.demand.id()) {
+              v.platoonLeader = front.demand.id();
+              event(
+                  "PLATOON_FORMED",
+                  Long.toString(v.demand.id()),
+                  "Following cooperative vehicle " + v.platoonLeader);
+            }
+            if (front.acceleration < -1 && time() - v.lastCoopEvent >= 5) {
+              event(
+                  "COOPERATIVE_BRAKE",
+                  Long.toString(v.demand.id()),
+                  "Reacting to braking of vehicle " + front.demand.id());
+              v.lastCoopEvent = time();
+            }
+          } else if (v.platoonLeader >= 0) {
+            v.platoonLeader = -1;
+            event(
+                "PLATOON_DISSOLVED",
+                Long.toString(v.demand.id()),
+                "Preceding cooperative connection no longer available");
           }
+          if (time() < v.yieldUntil && v.speed > 1) a = Math.min(a, -1.5);
           double oldSpeed = v.speed;
           double proposed = Math.min(limit, Math.max(0, v.speed + a * DT));
           double downstreamRoom = 0;
@@ -560,6 +977,7 @@ public final class Simulation {
           v.speed = Math.min(proposed, Math.max(0, 2 * move / DT - oldSpeed));
           v.acceleration = (v.speed - oldSpeed) / DT;
           distance += move;
+          vehicleSeconds += DT;
           if (v.speed < 1) {
             v.waiting += DT;
             delay += DT;
@@ -567,11 +985,15 @@ public final class Simulation {
             maxWait = Math.max(maxWait, v.waiting);
           }
           if (v.speed < 0.5 && oldSpeed >= 0.5) stops++;
-          if (v.acceleration < -3 && oldSpeed >= 1) brakes++;
+          if (v.acceleration < -3 && oldSpeed >= 1) {
+            brakes++;
+            stats.brakingEvents++;
+          }
           if (permit && v.position >= r.length() - 1e-7 && (front == null)) {
             used.add(r.to());
             crossingUntil.put(r.to(), time() + 1.0);
             iterator.remove();
+            stats.exits++;
             if (finish) {
               double travel = time() + DT - v.demand.time();
               completed.add(travel);
@@ -589,6 +1011,10 @@ public final class Simulation {
               v.lane = target;
               v.position = residual;
               v.speed = Math.min(v.speed, network.roads.get(next).speed());
+              v.stopSince = -1;
+              v.mergeRequested = -1;
+              v.mergeRequestedLane = -1;
+              v.yieldUntil = -1;
             }
           } else {
             platoonDepth =
@@ -598,10 +1024,17 @@ public final class Simulation {
         }
       }
     }
-    for (var transfer : transfers)
+    for (var transfer : transfers) {
       lanes.get(transfer.road()).get(transfer.lane()).add(transfer.vehicle());
+      roadStats.get(transfer.road()).entries++;
+    }
+    for (var road : network.roads.values()) {
+      var stats = roadStats.get(road.id());
+      stats.maxQueue = Math.max(stats.maxQueue, queue(road.id()));
+    }
     tick++;
     processingNanos = System.nanoTime() - start;
+    totalProcessingNanos += processingNanos;
   }
 
   public void run(int ticks) {
@@ -641,6 +1074,11 @@ public final class Simulation {
       }
     if (requested != entered + pending.size() || entered != active + completed.size())
       throw new IllegalStateException("Conservation");
+    for (var r : network.roads.values()) {
+      var stats = roadStats.get(r.id());
+      if (stats.entries - stats.exits != count(r.id()))
+        throw new IllegalStateException("Road conservation " + r.id());
+    }
   }
 
   public Snapshot snapshot() {
@@ -650,8 +1088,34 @@ public final class Simulation {
     for (var r : network.roads.values()) {
       double speed = 0;
       int count = 0;
-      for (var l : lanes.get(r.id()))
+      for (var l : lanes.get(r.id())) {
+        Vehicle front = null;
         for (var v : l) {
+          Double gapAhead =
+              front == null ? null : Math.max(0, front.position - LENGTH - v.position);
+          String behavior =
+              v.speed < 1
+                  ? "STOPPED"
+                  : time() - v.lastChange < .75
+                      ? "LANE_CHANGE"
+                      : v.acceleration < -1
+                          ? "BRAKING"
+                          : v.acceleration > 1 ? "ACCELERATING" : "MOVING";
+          String stopReason = "";
+          if (v.speed < 1) {
+            if (gapAhead != null && gapAhead <= v.driver.gap + 3)
+              stopReason = "Following a queued vehicle";
+            else if (r.length() - v.position < 10) {
+              if (v.index + 1 < v.route.size() && closed(v.route.get(v.index + 1)))
+                stopReason = "Downstream road closed";
+              else if (!green(r)) stopReason = "Red signal or all-red interval";
+              else if (hasExplicitConflictRule(r.to()))
+                stopReason = "Waiting for intersection right-of-way";
+              else if (v.index + 1 < v.route.size() && entryLane(v.route.get(v.index + 1)) < 0)
+                stopReason = "No available downstream entry space";
+              else stopReason = "Waiting near crossing";
+            } else stopReason = "Cause not determined from current state";
+          }
           views.add(
               new VehicleView(
                   v.demand.id(),
@@ -662,11 +1126,24 @@ public final class Simulation {
                   v.acceleration,
                   v.demand.to(),
                   v.driver.name(),
-                  v.waiting));
+                  v.waiting,
+                  List.copyOf(v.route.subList(v.index, v.route.size())),
+                  v.originalRoute,
+                  gapAhead,
+                  behavior,
+                  stopReason,
+                  v.platoonLeader < 0 ? null : v.platoonLeader,
+                  time() < v.yieldUntil,
+                  v.routeCost,
+                  v.expandedNodes,
+                  v.routeReason));
           speed += v.speed;
           count++;
+          front = v;
         }
+      }
       var incident = incidents.get(r.id());
+      var stats = roadStats.get(r.id());
       streets.add(
           new RoadView(
               r.id(),
@@ -675,13 +1152,33 @@ public final class Simulation {
               (double) count / r.capacity(),
               count == 0 ? r.speed() : speed / count,
               closed(r.id()),
-              incident == null ? 0 : incident.severity()));
+              incident == null ? 0 : incident.severity(),
+              r.capacity(),
+              stats.entries,
+              stats.exits,
+              time() > 0 ? stats.entries * 3600 / time() : 0,
+              time() > 0 ? stats.exits * 3600 / time() : 0,
+              stats.congestedSeconds,
+              stats.brakingEvents,
+              stats.maxQueue,
+              closed(r.id()) ? null : Double.valueOf(weight(r, dynamic()))));
     }
     for (var e : signals.entrySet()) {
       var s = e.getValue();
+      Double remaining = null;
+      if (s.clearance) remaining = Math.max(0, 1.5 - s.age);
+      else if (policy.signalMode() == Optimization.SignalMode.FIXED
+          || policy.signalMode() == Optimization.SignalMode.COORDINATED)
+        remaining = Math.max(0, config.fixedGreenSeconds() - s.age);
       phases.add(
           new SignalView(
-              e.getKey(), network.incoming.get(e.getKey()).get(s.phase).id(), s.clearance, s.age));
+              e.getKey(),
+              network.incoming.get(e.getKey()).get(s.phase).id(),
+              s.clearance,
+              s.age,
+              remaining,
+              s.scores,
+              s.decision));
     }
     var sorted = new ArrayList<>(completed);
     Collections.sort(sorted);
@@ -717,7 +1214,16 @@ public final class Simulation {
             maxWait,
             Map.copyOf(group),
             Map.copyOf(roadDelay),
-            Collections.unmodifiableMap(histogram));
+            Collections.unmodifiableMap(histogram),
+            vehicleSeconds > 0 ? distance / vehicleSeconds : 0,
+            roadStats.values().stream().mapToInt(stats -> stats.maxQueue).max().orElse(0),
+            totalProcessingNanos,
+            signalChanges,
+            reroutes,
+            platoonFormations,
+            platoonDissolutions,
+            mergeRequests,
+            cooperativeMerges);
     return new Snapshot(
         tick,
         time(),

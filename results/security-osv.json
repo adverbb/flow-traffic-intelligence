@@ -1,5 +1,5 @@
 {
-  "packages": 55,
+  "findings": [],
   "scanner": "OSV querybatch",
-  "findings": []
+  "packages": 55
 }

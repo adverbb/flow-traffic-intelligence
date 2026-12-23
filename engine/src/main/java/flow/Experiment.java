@@ -4,7 +4,69 @@ import java.util.*;
 
 public final class Experiment {
   public record Trial(
-      long seed, String strategy, double autonomy, int ticks, Simulation.Metrics metrics) {}
+      long seed,
+      String strategy,
+      double autonomy,
+      int ticks,
+      Simulation.Metrics metrics,
+      String variant,
+      Double demand) {
+    public Trial(
+        long seed, String strategy, double autonomy, int ticks, Simulation.Metrics metrics) {
+      this(seed, strategy, autonomy, ticks, metrics, null, null);
+    }
+  }
+
+  public static List<Trial> compare(
+      Network a,
+      Simulation.Config first,
+      Network b,
+      Simulation.Config second,
+      int ticks,
+      int trials,
+      long seed) {
+    if (ticks < 1 || ticks > 4800 || trials < 1 || trials > 5)
+      throw new IllegalArgumentException("Experiment limits");
+    var results = new ArrayList<Trial>();
+    for (int i = 0; i < trials; i++) {
+      results.add(runVariant(a, first, ticks, seed + i, "A"));
+      results.add(runVariant(b, second, ticks, seed + i, "B"));
+    }
+    return List.copyOf(results);
+  }
+
+  private static Trial runVariant(
+      Network network, Simulation.Config config, int ticks, long seed, String variant) {
+    var sim =
+        new Simulation(
+            network,
+            new Simulation.Config(
+                seed,
+                config.demand(),
+                config.autonomy(),
+                config.strategy(),
+                config.latency(),
+                config.communication(),
+                config.platoonSize(),
+                config.fixedGreenSeconds(),
+                config.peakMultiplier(),
+                config.peakStart(),
+                config.peakDuration(),
+                config.optimization()));
+    for (int t = 0; t < ticks; t++) {
+      sim.step();
+      if (t % 100 == 0) sim.assertInvariants();
+    }
+    sim.assertInvariants();
+    return new Trial(
+        seed,
+        config.strategy().name(),
+        config.autonomy(),
+        ticks,
+        sim.snapshot().metrics(),
+        variant,
+        config.demand());
+  }
 
   public static List<Trial> run(
       Network network, int ticks, int trials, long seed, double demand, double autonomy) {
