@@ -4,7 +4,7 @@ COPY pom.xml .
 COPY engine engine
 COPY server server
 RUN mvn -B -pl server -am package -DskipTests
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /src/server/target/server-1.0.0.jar app.jar
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
