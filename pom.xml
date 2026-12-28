@@ -3,7 +3,7 @@
   <modules><module>engine</module><module>server</module></modules>
   <properties><maven.compiler.release>21</maven.compiler.release><maven.compiler.parameters>true</maven.compiler.parameters><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
   <build><pluginManagement><plugins>
-    <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
+    <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.16.0</version></plugin>
     <plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin>
   </plugins></pluginManagement></build>
 </project>
