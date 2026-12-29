@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GitCompare, Pause, Play } from "lucide-react";
 import type { Map as GLMap } from "maplibre-gl";
+import LiveComparisonCharts, {
+  type ComparisonSample,
+} from "./LiveComparisonCharts";
 import TrafficMap from "./TrafficMap";
 import type { Network, Selection, Snapshot } from "./types";
 import { api, number } from "./types";
@@ -20,6 +23,33 @@ const controllerNames = { ADAPTIVE: "Adaptive", MAX_PRESSURE: "Max pressure" };
 const root = "/live-comparisons";
 const queued = (s: Snapshot) =>
   s.roads.reduce((sum, road) => sum + road.queue, 0);
+
+const meanWait = (s: Snapshot) =>
+  s.metrics.entered ? s.metrics.meanDelay : null;
+
+type ComparisonView = { frame: Frame; history: ComparisonSample[] };
+
+function recordFrame(
+  previous: ComparisonView | null,
+  frame: Frame,
+): ComparisonView {
+  const history = previous?.history ?? [];
+  const last = history.at(-1);
+  if (last && frame.fixed.time <= last.time) return { frame, history };
+
+  const sample: ComparisonSample = {
+    time: frame.fixed.time,
+    queue: [queued(frame.fixed), queued(frame.optimized)],
+    wait: [meanWait(frame.fixed), meanWait(frame.optimized)],
+  };
+  // Keep the origin and the latest observed pair in each simulated second.
+  const sameSecond =
+    last && last.time > 0 && Math.floor(last.time) === Math.floor(sample.time);
+  return {
+    frame,
+    history: [...(sameSecond ? history.slice(0, -1) : history), sample],
+  };
+}
 
 function Outcome({
   label,
@@ -72,7 +102,12 @@ function ComparisonRun({
   layers: Record<string, boolean>;
 }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [frame, setFrame] = useState<Frame | null>(null);
+  const [view, setView] = useState<ComparisonView | null>(null);
+  const frame = view?.frame;
+  const acceptFrame = useCallback(
+    (next: Frame) => setView((previous) => recordFrame(previous, next)),
+    [],
+  );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -111,7 +146,7 @@ function ComparisonRun({
       try {
         const next = await api<Frame>(root + "/" + id);
         if (cancelled) return;
-        if (version === revision.current) setFrame(next);
+        if (version === revision.current) acceptFrame(next);
         timer = setTimeout(poll, next.running ? 220 : 850);
       } catch (e) {
         if (!cancelled) setError((e as Error).message);
@@ -128,7 +163,7 @@ function ComparisonRun({
         id = value.frame.id;
         if (cancelled) return close(id);
         setSession(value);
-        setFrame(value.frame);
+        acceptFrame(value.frame);
         timer = setTimeout(poll, 220);
       })
       .catch((e) => {
@@ -139,7 +174,7 @@ function ComparisonRun({
       clearTimeout(timer);
       if (id) close(id);
     };
-  }, [mode]);
+  }, [mode, acceptFrame]);
 
   async function control(running: boolean, speed: number) {
     if (!frame) return;
@@ -151,7 +186,7 @@ function ComparisonRun({
         speed,
       });
       revision.current++;
-      setFrame(next);
+      acceptFrame(next);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -165,7 +200,7 @@ function ComparisonRun({
         {error}
       </div>
     );
-  if (!session || !frame)
+  if (!session || !view || !frame)
     return (
       <div className="empty" role="status">
         Preparing both simulations…
@@ -186,8 +221,6 @@ function ComparisonRun({
   const optimizedRoads = new Map(
     optimized.roads.map((road) => [road.id, road]),
   );
-  const available = (s: Snapshot) =>
-    s.metrics.entered ? s.metrics.meanDelay : null;
 
   return (
     <>
@@ -231,8 +264,8 @@ function ComparisonRun({
         />
         <Outcome
           label="Mean stopped wait per entrant"
-          fixed={available(fixed)}
-          optimized={available(optimized)}
+          fixed={meanWait(fixed)}
+          optimized={meanWait(optimized)}
           digits={1}
           suffix=" s"
         />
@@ -248,6 +281,10 @@ function ComparisonRun({
           optimized={optimized.metrics.pending}
         />
       </div>
+      <LiveComparisonCharts
+        history={view.history}
+        optimizedName={controllerNames[mode]}
+      />
       <div className="live-maps">
         {[
           { name: "Fixed signals", data: fixed },

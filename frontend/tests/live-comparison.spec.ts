@@ -44,6 +44,13 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
   await expect(page.locator(".live-map canvas.maplibregl-canvas")).toHaveCount(
     2,
   );
+  const queueHistory = page.getByRole("slider", {
+    name: "Vehicles queued history",
+  });
+  const waitHistory = page.getByRole("slider", {
+    name: "Mean stopped wait per entrant history",
+  });
+  await expect(queueHistory).toHaveCount(0);
   await page.getByLabel("Comparison speed").selectOption("16");
   await page.getByRole("button", { name: "Play both" }).click();
   await expect
@@ -65,6 +72,26 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
   await expect(
     page.getByRole("heading", { name: /Approach comparison/ }),
   ).toBeVisible();
+  const plots = page.locator(".live-trend-plot path");
+  await expect(plots).toHaveCount(4);
+  for (const line of await plots.all())
+    await expect(line).toHaveAttribute("d", /L/);
+  const latest = await queueHistory.getAttribute("aria-valuetext");
+  await queueHistory.press("Home");
+  await expect(queueHistory).toHaveAttribute(
+    "aria-valuetext",
+    "0.00 seconds. Fixed 0 veh. Adaptive 0 veh",
+  );
+  await expect(waitHistory).toHaveAttribute(
+    "aria-valuetext",
+    "0.00 seconds. Fixed —. Adaptive —",
+  );
+  await queueHistory.press("End");
+  await expect(queueHistory).toHaveAttribute("aria-valuetext", latest!);
+
+  await page.getByRole("button", { name: "Restart both" }).click();
+  await expect(page.getByRole("button", { name: "Play both" })).toBeVisible();
+  await expect(queueHistory).toHaveCount(0);
   await page.getByRole("button", { name: "Turn comparison off" }).click();
   await expect(
     page.getByRole("heading", { name: "Live signal comparison" }),
