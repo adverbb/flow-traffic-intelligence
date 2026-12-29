@@ -154,6 +154,40 @@ public class LiveService {
     for (var job : history.load()) jobs.put(job.id(), job);
   }
 
+  private final Map<String, LiveSignalComparison> liveComparisons = new HashMap<>();
+
+  public synchronized LiveSignalComparison.Started startLiveComparison(
+      Optimization.SignalMode mode) {
+    if (liveComparisons.size() >= 4)
+      throw new IllegalStateException(
+          "Too many live comparisons. Close another comparison and retry.");
+    var comparison =
+        new LiveSignalComparison(
+            network, simulation.effectiveConfig(), scenario().incidents(), mode);
+    var frame = comparison.frame();
+    liveComparisons.put(frame.id(), comparison);
+    return new LiveSignalComparison.Started(source, network, frame);
+  }
+
+  private LiveSignalComparison liveComparison(String id) {
+    var comparison = liveComparisons.get(id);
+    if (comparison == null)
+      throw new IllegalStateException("Comparison ended. Turn it back on to start a new run.");
+    return comparison;
+  }
+
+  public synchronized LiveSignalComparison.Frame liveComparisonFrame(String id) {
+    return liveComparison(id).frame();
+  }
+
+  public synchronized LiveSignalComparison.Frame controlLiveComparison(String id, Control control) {
+    return liveComparison(id).control(control);
+  }
+
+  public synchronized boolean endLiveComparison(String id) {
+    return liveComparisons.remove(id) != null;
+  }
+
   public synchronized State state() {
     return new State(
         network,
@@ -386,6 +420,8 @@ public class LiveService {
   @Scheduled(fixedRate = 50)
   public synchronized void advance() {
     long now = System.nanoTime();
+    liveComparisons.values().removeIf(comparison -> comparison.expired(now));
+    for (var comparison : liveComparisons.values()) comparison.advance(now);
     if (!running) {
       tickCredit = 0;
       lastAdvanceNanos = now;

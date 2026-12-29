@@ -7,6 +7,7 @@ import {
   Car,
   PanelsTopLeft,
   CircleHelp,
+  GitCompare,
   X,
   Menu,
   Activity,
@@ -61,6 +62,7 @@ import type {
 import "@fontsource-variable/inter";
 import "./styles.css";
 import "./workspace.css";
+import LiveComparison from "./LiveComparison";
 import NetworkPulse, { Sparkline } from "./NetworkPulse";
 
 type Page =
@@ -201,7 +203,9 @@ function App() {
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   useEffect(() => {
     window.scrollTo(0, 0);
+    if (page !== "Operations") setCompareLive(false);
   }, [page]);
+  const [compareLive, setCompareLive] = useState(false);
   const [menu, setMenu] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -919,31 +923,51 @@ function App() {
             {page === "Operations" && (
               <div className="heading-actions">
                 <button
-                  className="help"
-                  title="Guided experiment"
-                  aria-label="Guided experiment"
-                  onClick={() => setGuideOpen(!guideOpen)}
+                  className="ghost"
+                  aria-pressed={compareLive}
+                  disabled={!compareLive && !s?.signals.length}
+                  onClick={() => setCompareLive(!compareLive)}
                 >
-                  <CircleHelp size={18} />
+                  <GitCompare size={16} />{" "}
+                  {compareLive ? "Turn comparison off" : "Compare signals"}
                 </button>
-                <button className="ghost" onClick={() => setPage("Scenarios")}>
-                  <PanelsTopLeft size={16} />
-                  New scenario
-                </button>
-                <button
-                  className="primary"
-                  onClick={() =>
-                    s && s.time >= 1800 ? reset() : control(!state?.running)
-                  }
-                  disabled={!state || busy}
-                >
-                  {state?.running ? <Pause size={16} /> : <Play size={16} />}{" "}
-                  {s && s.time >= 1800
-                    ? "Restart simulation"
-                    : state?.running
-                      ? "Pause simulation"
-                      : "Run simulation"}
-                </button>
+                {!compareLive && (
+                  <>
+                    <button
+                      className="help"
+                      title="Guided experiment"
+                      aria-label="Guided experiment"
+                      onClick={() => setGuideOpen(!guideOpen)}
+                    >
+                      <CircleHelp size={18} />
+                    </button>
+                    <button
+                      className="ghost"
+                      onClick={() => setPage("Scenarios")}
+                    >
+                      <PanelsTopLeft size={16} />
+                      New scenario
+                    </button>
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        s && s.time >= 1800 ? reset() : control(!state?.running)
+                      }
+                      disabled={!state || busy}
+                    >
+                      {state?.running ? (
+                        <Pause size={16} />
+                      ) : (
+                        <Play size={16} />
+                      )}{" "}
+                      {s && s.time >= 1800
+                        ? "Restart simulation"
+                        : state?.running
+                          ? "Pause simulation"
+                          : "Run simulation"}
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -980,7 +1004,11 @@ function App() {
               busy={busy || job?.status === "running"}
             />
           )}
+          {page === "Operations" && compareLive && state && (
+            <LiveComparison key={state.generation} layers={layers} />
+          )}
           {page === "Operations" &&
+            !compareLive &&
             (!state || !s || !m ? (
               <div className="empty">Connecting to simulation engine…</div>
             ) : (

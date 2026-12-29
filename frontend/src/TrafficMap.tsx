@@ -386,6 +386,7 @@ export default function TrafficMap({
   speed,
   onSelect,
   selected,
+  onMapReady,
 }: {
   network: Network;
   snapshot: Snapshot;
@@ -394,6 +395,7 @@ export default function TrafficMap({
   speed: number;
   onSelect: (s: Selection) => void;
   selected: Selection | null;
+  onMapReady?: (map: GLMap) => () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<GLMap | null>(null);
@@ -422,6 +424,9 @@ export default function TrafficMap({
     );
   }, [center, network]);
   const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (ready && map.current) return onMapReady?.(map.current);
+  }, [ready, onMapReady]);
   const [failed, setFailed] = useState(false);
   const [legendOpen, setLegendOpen] = useState(true);
   const [hiddenDrivers, setHiddenDrivers] = useState<string[]>([]);

@@ -119,6 +119,33 @@ public record Optimization(
         15);
   }
 
+  public Optimization withSignalMode(SignalMode mode) {
+    return new Optimization(
+        mode,
+        routingMode,
+        algorithm,
+        cooperative,
+        cooperativeMerging,
+        minGreen,
+        maxGreen,
+        maxRed,
+        decisionInterval,
+        queueWeight,
+        congestionSensitivity,
+        rerouteInterval,
+        minimumImprovement,
+        avoidIncidents,
+        cooperationParticipation,
+        reliability,
+        platoonDistance,
+        humanReactionScale,
+        autonomousReaction,
+        headwayScale,
+        mergeGap,
+        mergeRange,
+        progressionSpeed);
+  }
+
   public boolean dynamic() {
     return routingMode == RoutingMode.DYNAMIC;
   }

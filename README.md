@@ -22,6 +22,10 @@ See [technical report](docs/TECHNICAL_REPORT.md) for the protocol, limitations a
 
 [Phone layout](docs/screenshots/operations-mobile.png) · [All 18 layouts](docs/screenshots/junction-catalog.png) · [Scenario library](docs/screenshots/scenario-library.png) · [Optimization](docs/screenshots/optimization.png) · [Experiments](docs/screenshots/experiments.png) · [A/B analysis](docs/screenshots/analytics.png) · [Shockwaves](docs/screenshots/shockwaves.png)
 
+### Compare signal controllers live
+
+In **Operations**, select **Compare signals** on a signalized network, choose **Adaptive** or **Max pressure**, then select **Play both**. Two fresh simulations share the applied geometry, incidents, demand, seed and driver settings. The maps move together when you pan or zoom. Compare live queues, stopped seconds per entrant and completed trips at the same simulation time. **Turn comparison off** returns to the original Operations view.
+
 ### Read a junction
 
 1. Open **New scenario**, search for **Valencia**, load the AM profile and run at 1×. **Junction** frames the signal. **Fit network** reveals the full approaches. Expand the map for a closer view and press Escape to return.

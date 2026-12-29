@@ -1,0 +1,118 @@
+.live-comparison {
+  display: grid;
+  gap: 14px;
+}
+.live-intro,
+.live-playback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px;
+}
+.live-intro > div {
+  flex: 1 1 320px;
+}
+.live-intro h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  margin: 0;
+}
+.live-intro h2 svg {
+  color: var(--accent);
+}
+.live-intro p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.live-comparison label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.live-comparison select {
+  background: #17283c;
+  color: inherit;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.live-playback {
+  padding: 0;
+  color: var(--muted);
+}
+.live-playback b {
+  color: #e5eff9;
+}
+.live-outcomes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.live-outcome {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+}
+.live-outcome strong,
+.live-outcome b {
+  color: #e5eff9;
+}
+.live-outcome span {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  color: var(--muted);
+}
+.live-outcome small {
+  color: var(--muted);
+}
+.live-outcome [data-effect="better"] {
+  color: var(--accent);
+}
+.live-outcome [data-effect="worse"] {
+  color: #ff9b9d;
+}
+.live-maps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.live-map .map-wrap {
+  height: clamp(320px, 52vh, 650px);
+}
+.live-map .panel-heading {
+  border-top: 3px solid var(--blue);
+}
+.live-map + .live-map .panel-heading {
+  border-top-color: var(--accent);
+}
+.live-map .panel-heading span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.live-approaches tr:hover {
+  cursor: default;
+}
+.heading-actions button[aria-pressed="true"] {
+  background: #123734;
+  color: var(--accent);
+}
+@media (max-width: 700px) {
+  .operations .heading-actions {
+    flex-wrap: wrap;
+  }
+  .live-outcomes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .live-maps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

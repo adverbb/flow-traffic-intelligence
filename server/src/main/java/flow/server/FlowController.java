@@ -18,6 +18,30 @@ public class FlowController {
     this.service = service;
   }
 
+  public record LiveComparisonRequest(Optimization.SignalMode mode) {}
+
+  @PostMapping("/live-comparisons")
+  public LiveSignalComparison.Started startLiveComparison(
+      @RequestBody LiveComparisonRequest request) {
+    return service.startLiveComparison(request.mode());
+  }
+
+  @GetMapping("/live-comparisons/{id}")
+  public LiveSignalComparison.Frame liveComparison(@PathVariable("id") String id) {
+    return service.liveComparisonFrame(id);
+  }
+
+  @PostMapping("/live-comparisons/{id}/control")
+  public LiveSignalComparison.Frame controlLiveComparison(
+      @PathVariable("id") String id, @RequestBody LiveService.Control control) {
+    return service.controlLiveComparison(id, control);
+  }
+
+  @DeleteMapping("/live-comparisons/{id}")
+  public boolean endLiveComparison(@PathVariable("id") String id) {
+    return service.endLiveComparison(id);
+  }
+
   @GetMapping("/state")
   public LiveService.State state() {
     return service.state();
