@@ -18,9 +18,17 @@ See [technical report](docs/TECHNICAL_REPORT.md) for the protocol, limitations a
 
 ## Application preview
 
-![Network operations showing simulated vehicles, congestion overlay and a road inspector](docs/screenshots/operations.png)
+![McBean and Valencia with green movement guides, live queue counts and signal state](docs/screenshots/operations.png)
 
-[Intersection detail](docs/screenshots/intersection-detail.png) · [Scenario library](docs/screenshots/scenario-library.png) · [Optimization workspace](docs/screenshots/optimization.png) · [Advanced controls](docs/screenshots/optimization-advanced.png) · [A/B analysis](docs/screenshots/analytics.png) · [Shockwave analytics](docs/screenshots/shockwaves.png) · [Roundabout](docs/screenshots/roundabout.png) · [Santa Clarita OSM geometry](docs/screenshots/osm-operations.png)
+[Phone layout](docs/screenshots/operations-mobile.png) · [All 18 layouts](docs/screenshots/junction-catalog.png) · [Scenario library](docs/screenshots/scenario-library.png) · [Optimization](docs/screenshots/optimization.png) · [Experiments](docs/screenshots/experiments.png) · [A/B analysis](docs/screenshots/analytics.png) · [Shockwaves](docs/screenshots/shockwaves.png)
+
+### Read a junction
+
+1. Open **New scenario**, search for **Valencia**, load the AM profile and run at 1×. **Junction** frames the signal. **Fit network** reveals the full approaches. Expand the map for a closer view and press Escape to return.
+2. Follow the green guides through the intersection. They show permitted movements to the preferred receiving lanes. A car may take a different available lane or wait for another vehicle to clear. **Paths** adds connector previews and current crossings. The full key below playback explains driver colors, road overlays and vehicle rings.
+3. Compare the orange queue bars. Each number is the current queue on that road, with the longest displayed queue filling its bar. Select a row to inspect the road. For a single signal, the monitor shows remaining green time when scheduled and elapsed phase time otherwise.
+4. Check the trend beside each metric. Each chart uses its own vertical scale and up to 180 received snapshots, spaced by simulation time. On a phone, swipe the metrics strip to see more. The dashboard reports simulation output even when traffic demand comes from historical counts.
+5. In **Experiments**, lock baseline A, change the draft B and run a controlled comparison. The [example analysis](docs/screenshots/analytics.png) compares fixed and adaptive timing over three matched seeds with human drivers. Change is relative to baseline A. The table reports absolute differences and uses a dash for missing values or undefined percentages.
 
 In five newer isolated A/B experiments at two requests/s, dynamic routing increased mean completed trips on the small grid from 659.67 to 728.00 and reduced stopped delay from 108.12 to 91.14 seconds. Pressure-based control in the heavily oversaturated four-way layout reduced completed trips from 161.67 to 133.00, demonstrating that optimization can be workload-dependent. More paired results, actual decision counts, performance probes and modeling limits appear in the [overhaul report](docs/OVERHAUL_REPORT.md).
 

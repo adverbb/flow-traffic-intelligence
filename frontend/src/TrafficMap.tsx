@@ -7,6 +7,7 @@ import type {
   Network,
   Selection,
   Snapshot,
+  Signal,
   Vehicle,
   ConnectorPath,
 } from "./types";
@@ -35,6 +36,13 @@ const driverColors: Record<string, string> = {
   COOPERATIVE: "#77bcff",
 };
 
+const profiles = [
+  ["CONSERVATIVE", "Conservative"],
+  ["HUMAN", "Average human"],
+  ["AGGRESSIVE", "Aggressive"],
+  ["AUTONOMOUS", "Independent AV"],
+  ["COOPERATIVE", "Cooperative AV"],
+] as const;
 const roadColors = {
   empty: "#465d6d",
   free: "#4aaf9f",
@@ -250,6 +258,41 @@ function setFeatures(map: GLMap, id: string, features: Feature[]) {
   });
 }
 
+// Widths share a metric scale with the engine even away from the equator.
+function pixelsAt17(network: Network) {
+  return (
+    (512 * 2 ** 17) /
+    (360 * 111320 * Math.cos(((network.originLat ?? 0) * Math.PI) / 180))
+  );
+}
+
+function blueprintGrid() {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 128;
+  const ctx = tile.getContext("2d")!;
+  ctx.fillStyle = "#0b1625";
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 128; i += 16)
+    for (let j = 0; j < 128; j += 16) {
+      ctx.fillStyle = i % 64 || j % 64 ? "#1c3145" : "#284157";
+      ctx.fillRect(i, j, 1.25, 1.25);
+    }
+  return ctx.getImageData(0, 0, 128, 128);
+}
+
+const lights = { red: "#ff6276", green: "#47edb0", yellow: "#ffc24e" };
+
+function laneLight(signal: Signal, road: string, lane: number) {
+  const id = road + "#" + lane;
+  if (signal.yellow && signal.yellowLanes?.includes(id)) return "yellow";
+  if (signal.clearance) return "red";
+  return (
+    signal.greenLanes ? signal.greenLanes.includes(id) : signal.green === road
+  )
+    ? "green"
+    : "red";
+}
+
 function vehicleImage(color: string, turn?: "LEFT" | "RIGHT"): ImageData {
   const canvas = document.createElement("canvas");
   canvas.width = 24;
@@ -268,6 +311,15 @@ function vehicleImage(color: string, turn?: "LEFT" | "RIGHT"): ImageData {
   ctx.beginPath();
   ctx.roundRect(5, 10, 14, 9, 2);
   ctx.fill();
+  // Rear glass, side windows and a light roof edge separate cars in a queue.
+  ctx.fillStyle = "#314a62";
+  ctx.beginPath();
+  ctx.roundRect(5, 28, 14, 5, 2);
+  ctx.fill();
+  ctx.fillRect(4, 19, 1.8, 8);
+  ctx.fillRect(18.2, 19, 1.8, 8);
+  ctx.fillStyle = "#ffffff66";
+  ctx.fillRect(7, 20, 10, 1.5);
   ctx.fillStyle = "#f0f5ee";
   ctx.fillRect(5, 4, 4, 3);
   ctx.fillRect(15, 4, 4, 3);
@@ -348,6 +400,27 @@ export default function TrafficMap({
   const select = useRef(onSelect);
   select.current = onSelect;
   const boundsRef = useRef<maplibregl.LngLatBounds | null>(null);
+  const frameRef = useRef<maplibregl.LngLatBounds | null>(null);
+  const approaches = useRef(new Map<string, HTMLElement>());
+  const center = useMemo(() => {
+    const junctions = Object.values(network.junctions).filter(
+      (n) => !n.terminal,
+    );
+    return junctions.length === 1 &&
+      Object.values(network.roads).every(
+        (r) => r.from === junctions[0].id || r.to === junctions[0].id,
+      )
+      ? junctions[0]
+      : null;
+  }, [network]);
+  const focus = useMemo(() => {
+    if (!center) return null;
+    const radius = (network.geometry?.radii[center.id] ?? 10) + 43;
+    return new maplibregl.LngLatBounds(
+      point(network, center.x - radius, center.y + radius),
+      point(network, center.x + radius, center.y - radius),
+    );
+  }, [center, network]);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [legendOpen, setLegendOpen] = useState(true);
@@ -395,6 +468,7 @@ export default function TrafficMap({
           version: 8,
           sources: {
             pavement: { type: "geojson", data: empty },
+            greenMoves: { type: "geojson", data: empty },
             connectors: { type: "geojson", data: empty },
             roads: { type: "geojson", data: empty },
             markings: { type: "geojson", data: empty },
@@ -419,19 +493,19 @@ export default function TrafficMap({
               id: "road-edge",
               type: "line",
               source: "roads",
-              layout: { "line-cap": "round", "line-join": "round" },
+              layout: { "line-cap": "butt", "line-join": "round" },
               paint: {
-                "line-color": "#52616a",
+                "line-color": "#64778f",
                 "line-width": [
                   "interpolate",
                   ["exponential", 2],
                   ["zoom"],
                   13,
-                  ["+", 2.5, ["*", ["get", "lanes"], 0.4]],
+                  ["+", 2.5, ["*", ["get", "width17"], 0.0625]],
                   17,
-                  ["+", 2.5, ["*", ["get", "lanes"], 6.4]],
+                  ["+", 2.5, ["*", ["get", "width17"], 1]],
                   22,
-                  ["+", 2.5, ["*", ["get", "lanes"], 204.8]],
+                  ["+", 2.5, ["*", ["get", "width17"], 32]],
                 ],
               },
             },
@@ -439,19 +513,19 @@ export default function TrafficMap({
               id: "road-surface",
               type: "line",
               source: "roads",
-              layout: { "line-cap": "round", "line-join": "round" },
+              layout: { "line-cap": "butt", "line-join": "round" },
               paint: {
-                "line-color": "#26333e",
+                "line-color": "#27394e",
                 "line-width": [
                   "interpolate",
                   ["exponential", 2],
                   ["zoom"],
                   13,
-                  ["+", 0.5, ["*", ["get", "lanes"], 0.4]],
+                  ["+", 0.5, ["*", ["get", "width17"], 0.0625]],
                   17,
-                  ["+", 0.5, ["*", ["get", "lanes"], 6.4]],
+                  ["+", 0.5, ["*", ["get", "width17"], 1]],
                   22,
-                  ["+", 0.5, ["*", ["get", "lanes"], 204.8]],
+                  ["+", 0.5, ["*", ["get", "width17"], 32]],
                 ],
               },
             },
@@ -460,18 +534,30 @@ export default function TrafficMap({
               type: "fill",
               source: "pavement",
               paint: {
-                "fill-color": "#26333e",
-                "fill-outline-color": "#52616a",
+                "fill-color": "#27394e",
+                "fill-outline-color": "#64778f",
               },
             },
             {
               id: "roads",
               type: "line",
               source: "roads",
-              layout: { "line-cap": "round", "line-join": "round" },
+              layout: { "line-cap": "butt", "line-join": "round" },
               paint: {
                 "line-color": ["get", "color"],
-                "line-width": ["case", ["get", "selected"], 5, 2.7],
+                "line-width": ["case", ["get", "selected"], 5, 2.6],
+                // Place traffic color along the outside curb so arrows and lane dividers stay visible.
+                "line-offset": [
+                  "interpolate",
+                  ["exponential", 2],
+                  ["zoom"],
+                  14,
+                  0,
+                  17,
+                  ["*", 0.5, ["get", "width17"]],
+                  22,
+                  ["*", 16, ["get", "width17"]],
+                ],
                 "line-opacity": ["case", ["get", "focused"], 0.95, 0.2],
               },
             },
@@ -484,6 +570,27 @@ export default function TrafficMap({
                 "line-width": 1.2,
                 "line-dasharray": [3, 3],
                 "line-opacity": 0.7,
+              },
+            },
+            {
+              id: "green-moves",
+              type: "line",
+              source: "greenMoves",
+              layout: { "line-join": "round", "line-cap": "round" },
+              paint: {
+                "line-color": "#6df5c9",
+                "line-opacity": ["case", ["get", "head"], 0.93, 0.48],
+                "line-width": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  15,
+                  1,
+                  19,
+                  2,
+                  22,
+                  4,
+                ],
               },
             },
             {
@@ -524,8 +631,18 @@ export default function TrafficMap({
               source: "markings",
               minzoom: 15,
               paint: {
-                "line-color": "#a1b3bc",
-                "line-width": 1.1,
+                "line-color": "#acc4d6",
+                "line-width": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  15,
+                  0.6,
+                  18,
+                  1.2,
+                  21,
+                  3,
+                ],
                 "line-opacity": 0.68,
                 "line-dasharray": [3, 4],
               },
@@ -584,10 +701,20 @@ export default function TrafficMap({
               type: "line",
               source: "arrows",
               minzoom: 14,
-              layout: { "line-cap": "round", "line-join": "round" },
+              layout: { "line-cap": "butt", "line-join": "round" },
               paint: {
-                "line-color": "#9cabb0",
-                "line-width": 1.4,
+                "line-color": "#c2d5e6",
+                "line-width": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  15,
+                  0.8,
+                  18,
+                  1.8,
+                  21,
+                  4,
+                ],
                 "line-opacity": 0.86,
               },
             },
@@ -598,7 +725,17 @@ export default function TrafficMap({
               minzoom: 15,
               paint: {
                 "line-color": "#d9e5de",
-                "line-width": 1.7,
+                "line-width": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  15,
+                  1.2,
+                  18,
+                  2,
+                  21,
+                  5,
+                ],
                 "line-opacity": 0.85,
               },
             },
@@ -643,9 +780,11 @@ export default function TrafficMap({
                   13,
                   2.0,
                   17,
-                  4.0,
+                  2.6,
                   19,
-                  9.0,
+                  8.4,
+                  22,
+                  54,
                 ],
                 "circle-color": "rgba(0,0,0,0)",
                 "circle-stroke-color": [
@@ -660,7 +799,18 @@ export default function TrafficMap({
                   "#e7ad57",
                   "#7ac7a2",
                 ],
-                "circle-stroke-width": 1.0,
+                "circle-stroke-width": ["case", ["get", "selected"], 2, 1],
+                "circle-stroke-opacity": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  15,
+                  0.1,
+                  17,
+                  0.78,
+                  19,
+                  1,
+                ],
               },
             },
             {
@@ -691,7 +841,7 @@ export default function TrafficMap({
               layout: {
                 "icon-image": ["get", "icon"],
                 "icon-rotate": ["get", "bearing"],
-                "icon-anchor": "top",
+                "icon-anchor": "center",
                 "icon-rotation-alignment": "map",
                 "icon-allow-overlap": true,
                 "icon-ignore-placement": true,
@@ -702,11 +852,9 @@ export default function TrafficMap({
                   13,
                   0.08,
                   17,
-                  0.48,
-                  19,
-                  1.92,
+                  ["get", "size17"],
                   22,
-                  15.36,
+                  ["*", 32, ["get", "size17"]],
                 ],
               },
             },
@@ -736,16 +884,19 @@ export default function TrafficMap({
         "bottom-left",
       );
       const observer = new ResizeObserver(() => {
+        if (!map.current) return;
         m.resize();
-        if (boundsRef.current)
-          m.fitBounds(boundsRef.current, {
-            padding: 65,
+        if (frameRef.current)
+          m.fitBounds(frameRef.current, {
+            padding: frameRef.current === boundsRef.current ? 42 : 8,
             duration: 0,
             maxZoom: 19,
           });
       });
       observer.observe(container.current);
       m.on("load", () => {
+        m.addImage("blueprint", blueprintGrid());
+        m.setPaintProperty("background", "background-pattern", "blueprint");
         for (const [driver, color] of Object.entries(driverColors)) {
           m.addImage("car-" + driver, vehicleImage(color), { pixelRatio: 2 });
           for (const turn of ["LEFT", "RIGHT"] as const)
@@ -831,7 +982,12 @@ export default function TrafficMap({
     nodes.forEach((n) => bounds.extend(point(network, n.x, n.y)));
     boundsRef.current = bounds;
     m.resize();
-    m.fitBounds(bounds, { padding: 65, duration: 0, maxZoom: 19 });
+    frameRef.current = focus ?? bounds;
+    m.fitBounds(frameRef.current, {
+      padding: focus ? 8 : 42,
+      duration: 0,
+      maxZoom: 19,
+    });
 
     const markings: Feature[] = [];
     const arrows: Feature[] = [];
@@ -855,42 +1011,45 @@ export default function TrafficMap({
         const o = firstLaneOffset + lane * laneWidth;
         const f = 1 - Math.min(0.25, 12 / shape.total);
         const delta = Math.min(0.13, 3 / shape.total);
-        const bend = turn === "LEFT" ? -1.25 : turn === "RIGHT" ? 1.25 : 0;
-        const tip = poseAt(network, shape, f + delta, o + bend).coordinate;
+        const side = turn === "LEFT" ? -1 : turn === "RIGHT" ? 1 : 0;
+        const arrowPoint = (forward: number, lateral: number) =>
+          poseAt(network, shape, f + forward * delta, o + lateral).coordinate;
+        const tip = side ? arrowPoint(0.52, side * 1.18) : arrowPoint(1, 0);
+        const shaft = side
+          ? [
+              arrowPoint(-1, -side * 0.55),
+              arrowPoint(0.13, -side * 0.55),
+              arrowPoint(0.43, -side * 0.28),
+              arrowPoint(0.52, side * 0.12),
+              tip,
+            ]
+          : [arrowPoint(-1, 0), tip];
+        const head = side
+          ? [arrowPoint(0.23, side * 0.25), tip, arrowPoint(0.81, side * 0.25)]
+          : [arrowPoint(0.52, -0.8), tip, arrowPoint(0.52, 0.8)];
         arrows.push(
-          feature({
-            type: "LineString",
-            coordinates: [
-              poseAt(network, shape, f - delta, o).coordinate,
-              poseAt(network, shape, f, o).coordinate,
-              tip,
-              poseAt(network, shape, f + delta / 2, o + bend - 0.7).coordinate,
-            ],
-          }),
-          feature({
-            type: "LineString",
-            coordinates: [
-              tip,
-              poseAt(network, shape, f + delta / 2, o + bend + 0.7).coordinate,
-            ],
-          }),
+          feature({ type: "MultiLineString", coordinates: [shaft, head] }),
         );
       }
       if (road.length < 32 || road.laneTurns?.some((t) => t !== "ANY"))
         continue;
-      const offset = firstLaneOffset + ((road.lanes - 1) * laneWidth) / 2;
-      for (const fraction of road.length > 130 ? [0.3, 0.7] : [0.5]) {
-        const delta = Math.min(0.12, 5 / road.length);
-        arrows.push(
-          feature({
-            type: "LineString",
-            coordinates: [
-              poseAt(network, shape, fraction - delta, offset - 3.3).coordinate,
-              poseAt(network, shape, fraction + delta, offset).coordinate,
-              poseAt(network, shape, fraction - delta, offset + 3.3).coordinate,
-            ],
-          }),
-        );
+      for (let lane = 0; lane < road.lanes; lane++) {
+        const offset = firstLaneOffset + lane * laneWidth;
+        for (const fraction of road.length > 130 ? [0.3, 0.7] : [0.5]) {
+          const delta = Math.min(0.12, 1.2 / road.length);
+          arrows.push(
+            feature({
+              type: "LineString",
+              coordinates: [
+                poseAt(network, shape, fraction - delta, offset - 0.85)
+                  .coordinate,
+                poseAt(network, shape, fraction + delta, offset).coordinate,
+                poseAt(network, shape, fraction - delta, offset + 0.85)
+                  .coordinate,
+              ],
+            }),
+          );
+        }
       }
     }
     const junctionPoints = new Map<string, Coordinate[]>();
@@ -921,7 +1080,7 @@ export default function TrafficMap({
     );
     setFeatures(m, "markings", markings);
     setFeatures(m, "arrows", arrows);
-  }, [ready, network, geometry]);
+  }, [ready, network, geometry, focus]);
 
   useEffect(() => {
     if (!ready || !map.current || !layers.details) return;
@@ -932,6 +1091,48 @@ export default function TrafficMap({
     const markers = terminals.map((node) => {
       const label = document.createElement("div");
       label.className = "traffic-terminal-label";
+      const incoming =
+        center &&
+        Object.values(network.roads).find(
+          (r) => r.from === node.id && r.to === center.id,
+        );
+      if (incoming) {
+        const g = geometry.get(incoming.id)!;
+        const at = poseAt(
+          network,
+          g,
+          1 - Math.min(0.65, 26 / g.total),
+          firstLaneOffset + (incoming.lanes - 0.5) * laneWidth + 4,
+        );
+        const radians = (at.bearing * Math.PI) / 180;
+        const x = Math.cos(radians),
+          y = Math.sin(radians);
+        const horizontal = Math.abs(x) > 0.75;
+        const anchor = horizontal
+          ? x > 0
+            ? "left"
+            : "right"
+          : y > 0
+            ? "top"
+            : "bottom";
+        label.classList.add("approach-label");
+        const title = document.createElement("b");
+        title.textContent = node.id;
+        const subtitle = document.createElement("small");
+        subtitle.style.display = "block";
+        label.append(title, subtitle);
+        approaches.current.set(incoming.id, subtitle);
+        return new maplibregl.Marker({
+          element: label,
+          anchor,
+          offset: [
+            horizontal ? 0 : Math.round(x * 64),
+            horizontal ? Math.round(y * 32) : 0,
+          ],
+        })
+          .setLngLat(at.coordinate)
+          .addTo(map.current!);
+      }
       label.textContent = node.id;
       return new maplibregl.Marker({
         element: label,
@@ -941,8 +1142,67 @@ export default function TrafficMap({
         .setLngLat(point(network, node.x, node.y))
         .addTo(map.current!);
     });
-    return () => markers.forEach((marker) => marker.remove());
-  }, [ready, network, layers.details]);
+    // Recheck only after camera motion. Never cover navigation or leave half a label on screen.
+    const instance = map.current;
+    const placeLabels = () => {
+      const viewport = instance.getContainer().getBoundingClientRect();
+      const controls = Array.from(
+        instance
+          .getContainer()
+          .parentElement!.querySelectorAll(
+            ".map-stamp,.map-camera,.maplibregl-ctrl,.attribution",
+          ),
+      ).map((el) => el.getBoundingClientRect());
+      for (const marker of markers) {
+        const el = marker.getElement();
+        el.style.translate = "";
+        let box = el.getBoundingClientRect();
+        // Keep a nearby label in frame on narrow displays if it still points to the same approach.
+        if (el.classList.contains("approach-label") && viewport.width < 600) {
+          const dx =
+            Math.max(0, viewport.left + 6 - box.left) -
+            Math.max(0, box.right - viewport.right + 6);
+          if (Math.abs(dx) < box.width * 0.75) {
+            el.style.translate = dx + "px 0";
+            box = el.getBoundingClientRect();
+          }
+        }
+        const fits =
+          box.left > viewport.left + 3 &&
+          box.right < viewport.right - 3 &&
+          box.top > viewport.top + 3 &&
+          box.bottom < viewport.bottom - 3;
+        const free = controls.every(
+          (r) =>
+            r.right < box.left ||
+            r.left > box.right ||
+            r.bottom < box.top ||
+            r.top > box.bottom,
+        );
+        el.style.visibility = fits && free ? "visible" : "hidden";
+        if (fits && free) controls.push(box);
+      }
+    };
+    let initialFrame = requestAnimationFrame(placeLabels);
+    const schedule = () => {
+      cancelAnimationFrame(initialFrame);
+      initialFrame = requestAnimationFrame(placeLabels);
+    };
+    instance.on("moveend", schedule);
+    const labelObserver = new ResizeObserver(schedule);
+    markers.forEach((marker) => labelObserver.observe(marker.getElement()));
+    const stamp = instance
+      .getContainer()
+      .parentElement?.querySelector(".map-stamp");
+    if (stamp) labelObserver.observe(stamp);
+    return () => {
+      cancelAnimationFrame(initialFrame);
+      instance.off("moveend", schedule);
+      labelObserver.disconnect();
+      approaches.current.clear();
+      markers.forEach((marker) => marker.remove());
+    };
+  }, [ready, network, layers.details, center, geometry]);
 
   useEffect(() => {
     if (!ready || !map.current) return;
@@ -992,6 +1252,47 @@ export default function TrafficMap({
     );
     const roads = snapshot.roads.map((v) => {
       const road = network.roads[v.id];
+      const badge = approaches.current.get(v.id);
+      if (badge) {
+        const signal = layers.signals && signalByJunction.get(road.to);
+        const statuses = signal
+          ? Array.from({ length: road.lanes }, (_, lane) =>
+              laneLight(signal, road.id, lane),
+            )
+          : [];
+        const state = statuses.includes("yellow")
+          ? "yellow"
+          : statuses.includes("green")
+            ? "green"
+            : "red";
+        const turns = road.laneTurns?.filter(
+          (_, lane) => statuses[lane] === "green",
+        );
+        const phase =
+          state === "red"
+            ? "Red"
+            : state === "yellow"
+              ? "Yellow"
+              : turns?.length && turns.every((t) => t === "LEFT")
+                ? "Left turn"
+                : turns?.includes("THROUGH") && !turns.includes("LEFT")
+                  ? turns.includes("RIGHT")
+                    ? "Thru + right"
+                    : "Through"
+                  : "Green";
+        const text =
+          (v.closed ? "Closed · " : signal ? phase + " · " : "") +
+          v.queue +
+          " queued";
+        if (badge.textContent !== text) {
+          badge.textContent = text;
+          badge.dataset.compact = text.replace(" · ", "\n");
+        }
+        badge.parentElement?.style.setProperty(
+          "--phase",
+          v.closed ? roadColors.closed : signal ? lights[state] : "#b2c7dd",
+        );
+      }
       const ratio =
         overlay === "speed"
           ? Math.max(0, 1 - v.speed / road.speed)
@@ -1001,7 +1302,7 @@ export default function TrafficMap({
             : v.occupancy;
       const condition = v.closed
         ? "closed"
-        : v.occupancy > 0.85 && v.speed < 1
+        : v.occupancy > 0.85 && v.speed < 1 && layers.congestion
           ? "gridlock"
           : !layers.congestion || !v.vehicles
             ? "empty"
@@ -1020,7 +1321,7 @@ export default function TrafficMap({
         { type: "LineString", coordinates: roadLines.get(v.id)! },
         {
           id: v.id,
-          lanes: road.lanes,
+          width17: road.lanes * laneWidth * pixelsAt17(network),
           tooltip:
             v.id +
             " · " +
@@ -1062,7 +1363,9 @@ export default function TrafficMap({
               " · " +
               (signal
                 ? signal.clearance
-                  ? "All-red clearance"
+                  ? signal.yellow
+                    ? "Yellow clearance"
+                    : "All-red clearance"
                   : "Green: " + (signal.stage ?? signal.green)
                 : n.terminal
                   ? "Entry / exit point"
@@ -1077,6 +1380,49 @@ export default function TrafficMap({
       }),
     );
 
+    // These guides show representative allowed turns, separate from each vehicle's actual path.
+    const guides: Feature[] = [];
+    const active = center && signalByJunction.get(center.id);
+    if (layers.signals && layers.details && active && !active.clearance) {
+      const green = new Set(active.greenLanes);
+      const closed = new Set(
+        snapshot.roads.filter((r) => r.closed).map((r) => r.id),
+      );
+      for (const c of network.geometry?.connections ?? []) {
+        const laneId = c.incoming + "#" + c.incomingLane;
+        if (
+          !green.has(laneId) ||
+          closed.has(c.outgoing) ||
+          closed.has(c.incoming)
+        )
+          continue;
+        const path = pathGeometry(c.shape);
+        const p = (f: number, d: number) =>
+          poseAt(network, path, f, d).coordinate;
+        const step = Math.min(0.16, 2.1 / path.total);
+        guides.push(
+          feature(
+            {
+              type: "LineString",
+              coordinates: c.shape.map((pt) => point(network, pt.x, pt.y)),
+            },
+            { head: false },
+          ),
+          feature(
+            {
+              type: "LineString",
+              coordinates: [
+                p(0.68 - step, -0.95),
+                p(0.68, 0),
+                p(0.68 - step, 0.95),
+              ],
+            },
+            { head: true },
+          ),
+        );
+      }
+    }
+    setFeatures(m, "greenMoves", guides);
     const stopLines: Feature[] = [];
     const signals: Feature[] = [];
     for (const road of Object.values(network.roads)) {
@@ -1098,19 +1444,7 @@ export default function TrafficMap({
       );
       if (!signal) continue;
       for (let lane = 0; lane < road.lanes; lane++) {
-        const laneId = road.id + "#" + lane;
-        const status =
-          signal.yellow && signal.yellowLanes?.includes(laneId)
-            ? "yellow"
-            : signal.clearance
-              ? "red"
-              : (
-                    signal.greenLanes
-                      ? signal.greenLanes.includes(laneId)
-                      : signal.green === road.id
-                  )
-                ? "green"
-                : "red";
+        const status = laneLight(signal, road.id, lane);
         signals.push(
           feature(
             {
@@ -1134,12 +1468,7 @@ export default function TrafficMap({
                 (signal.clearance && !signal.yellow
                   ? "All-red clearance"
                   : status.toUpperCase() + " signal"),
-              color:
-                status === "green"
-                  ? "#71d3b3"
-                  : status === "yellow"
-                    ? "#e7ad57"
-                    : "#f45c65",
+              color: lights[status],
             },
           ),
         );
@@ -1268,6 +1597,10 @@ export default function TrafficMap({
     previousTick.current = frame.tick;
 
     // Each destination is an authoritative engine position. All intermediate points are visual interpolation.
+    const pixels = pixelsAt17(network);
+    const halfLengthLon =
+      2.25 / (111320 * Math.cos(((network.originLat ?? 0) * Math.PI) / 180));
+    const halfLengthLat = 2.25 / 110540;
     const movements = frame.vehicles
       .filter((v) => !hiddenDrivers.includes(v.driver))
       .map((v) => {
@@ -1286,6 +1619,7 @@ export default function TrafficMap({
           crossingPath,
           properties: {
             id: String(v.id),
+            size17: (4.5 * pixels) / 21,
             icon:
               "car-" +
               (v.driver in driverColors ? v.driver : "HUMAN") +
@@ -1339,8 +1673,16 @@ export default function TrafficMap({
               progress,
             );
             positions.set(id, onPath);
+            // Engine stations refer to the front bumper. Center the body and its halo together.
+            const angle = (onPath.bearing * Math.PI) / 180;
             return feature(
-              { type: "Point", coordinates: onPath.coordinate },
+              {
+                type: "Point",
+                coordinates: [
+                  onPath.coordinate[0] - halfLengthLon * Math.sin(angle),
+                  onPath.coordinate[1] + halfLengthLat * Math.cos(angle),
+                ],
+              },
               { ...properties, bearing: onPath.bearing },
             );
           },
@@ -1364,6 +1706,9 @@ export default function TrafficMap({
     follow,
   ]);
 
+  const counts: Record<string, number> = {};
+  for (const v of snapshot.vehicles)
+    counts[v.driver] = (counts[v.driver] ?? 0) + 1;
   return (
     <>
       <div className="map-wrap">
@@ -1374,13 +1719,34 @@ export default function TrafficMap({
           </div>
         )}
         <div className="map-stamp">
-          <span className="live-dot" /> SIMULATED NETWORK <span>·</span>{" "}
-          {network.originLat === null ? "LOCAL GRID" : "OSM GEOMETRY"}
+          {center && layers.vehicles && snapshot.vehicles.length > 0 ? (
+            profiles
+              .filter(([id]) => counts[id] > 0)
+              .map(([id, label]) => (
+                <span
+                  className={hiddenDrivers.includes(id) ? "driver-hidden" : ""}
+                  key={id}
+                >
+                  <LegendItem
+                    label={label}
+                    color={driverColors[id]}
+                    kind="car"
+                  />
+                  <b>{counts[id]}</b>
+                </span>
+              ))
+          ) : (
+            <>
+              <span className="live-dot" /> SIMULATED NETWORK ·{" "}
+              {network.originLat === null ? "LOCAL GRID" : "OSM GEOMETRY"}
+            </>
+          )}
         </div>
         <div className="map-camera">
           <button
             onClick={() => {
               setFollow(false);
+              frameRef.current = boundsRef.current;
               if (boundsRef.current)
                 map.current?.fitBounds(boundsRef.current, {
                   padding: 45,
@@ -1391,6 +1757,22 @@ export default function TrafficMap({
           >
             <Crosshair size={13} /> Fit network
           </button>
+          {focus && (
+            <button
+              onClick={() => {
+                setFollow(false);
+                frameRef.current = focus;
+                map.current?.fitBounds(focus, {
+                  padding: 8,
+                  duration: 350,
+                  maxZoom: 19,
+                });
+              }}
+            >
+              <LocateFixed size={13} />
+              Junction
+            </button>
+          )}
           {selected?.kind === "vehicle" && (
             <button
               className={follow ? "chosen" : ""}
@@ -1455,15 +1837,7 @@ export default function TrafficMap({
           <>
             <div className="legend-group">
               <strong>VEHICLES</strong>
-              {(
-                [
-                  ["CONSERVATIVE", "Conservative"],
-                  ["HUMAN", "Average human"],
-                  ["AGGRESSIVE", "Aggressive"],
-                  ["AUTONOMOUS", "Independent AV"],
-                  ["COOPERATIVE", "Cooperative AV"],
-                ] as const
-              ).map(([id, label]) => (
+              {profiles.map(([id, label]) => (
                 <LegendItem
                   key={id}
                   label={label}
@@ -1530,9 +1904,23 @@ export default function TrafficMap({
               <LegendItem label="Entry/exit" color="#82aaa9" kind="dot" />
               <LegendItem label="Stop" color="#bb6867" kind="dot" />
               <LegendItem label="Yield" color="#b7996b" kind="dot" />
-              <LegendItem label="Green" color="#71d3b3" kind="dot" />
-              <LegendItem label="Red" color="#f45c65" kind="dot" />
-              <LegendItem label="Yellow" color="#e7ad57" kind="dot" />
+              <LegendItem label="Green" color={lights.green} kind="dot" />
+              {center && (
+                <LegendItem
+                  label="Green movement"
+                  color="#6df5c9"
+                  title="Representative movements permitted by this signal. Exit lanes depend on downstream space."
+                />
+              )}
+              {layers.paths && (
+                <LegendItem
+                  label="Connector paths"
+                  kind="dash"
+                  color="#8ebbc3"
+                />
+              )}
+              <LegendItem label="Red" color={lights.red} kind="dot" />
+              <LegendItem label="Yellow" color={lights.yellow} kind="dot" />
               <LegendItem label="Incident" color="#f45c65" kind="ring" />
               <LegendItem label="Platoon link" color="#77bcff" kind="dash" />
               <LegendItem label="Current route" color="#75d6ff" />

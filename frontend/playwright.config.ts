@@ -1,5 +1,7 @@
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
+  // Browser scenarios share one live simulation engine.
+  workers: 1,
   testDir: "./tests",
   use: {
     baseURL: "http://localhost:5173",

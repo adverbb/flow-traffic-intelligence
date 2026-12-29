@@ -58,7 +58,9 @@ function AlgorithmCard({
     <section className="panel algorithm-card">
       <div className="panel-heading">
         <h2>{title}</h2>
-        <span className="tiny-tag">{status}</span>
+        <span className="tiny-tag" data-status={status.toLowerCase()}>
+          {status}
+        </span>
       </div>
       <div className="form-panel">
         <p className="panel-note">{description}</p>

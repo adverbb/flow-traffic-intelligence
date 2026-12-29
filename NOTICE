@@ -26,3 +26,9 @@ Normalized McBean/Magic Mountain and McBean/Newhall Ranch road observations in
 engine/src/main/java/flow/SantaClaritaIntersections.java are derived from
 OpenStreetMap © contributors and licensed under ODbL 1.0. The additional
 historical movement counts are factual observations from the linked City study.
+
+Inter variable font
+
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter).
+The client bundles Inter under the SIL Open Font License 1.1. See
+frontend/public/Inter-LICENSE.txt for the complete license.

@@ -590,17 +590,6 @@ public final class Simulation {
         || permitted == network.geometry.turn(road, next);
   }
 
-  private int preferredLane(Network.Road road, Vehicle v, String next) {
-    int lanes = network.roads.get(next).lanes();
-    var turn = intention(v);
-    if (turn == Network.Turn.RIGHT) return Math.max(0, lanes - (road.lanes() - v.lane));
-    if (turn == Network.Turn.THROUGH) {
-      int first = road.laneTurns().indexOf(Network.Turn.THROUGH);
-      return Math.min(lanes - 1, v.lane - Math.max(0, first));
-    }
-    return Math.min(lanes - 1, v.lane);
-  }
-
   private boolean targetReserved(String road, int lane) {
     return crossings.stream()
         .anyMatch(c -> c.connector.outgoing().equals(road) && c.connector.outgoingLane() == lane);
@@ -1151,7 +1140,7 @@ public final class Simulation {
           boolean finish = v.index == v.route.size() - 1;
           String next = finish ? null : v.route.get(v.index + 1);
           String following = v.index + 2 < v.route.size() ? v.route.get(v.index + 2) : null;
-          int preferred = finish ? -1 : preferredLane(r, v, next);
+          int preferred = finish ? -1 : network.geometry.preferredLane(r, v.lane, next);
           int target =
               finish || front != null ? -1 : entryLane(next, following, preferred, reserved);
           JunctionGeometry.Connector connector =

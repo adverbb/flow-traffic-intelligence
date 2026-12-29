@@ -156,7 +156,7 @@ export interface Network {
       }
     >;
     radii: Record<string, number>;
-    connections: ConnectorPath[];
+    connections: (ConnectorPath & { incoming: string; incomingLane: number })[];
   };
 }
 export interface Vehicle {

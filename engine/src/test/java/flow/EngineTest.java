@@ -6,6 +6,22 @@ import org.junit.jupiter.api.Test;
 
 class EngineTest {
   @Test
+  void throughGuidesRespectDedicatedLeftPockets() {
+    var graph = HistoricalIntersection.mcBeanValencia(true);
+    int checked = 0;
+    for (var guide : graph.geometry.connections) {
+      if (guide.turn() != Network.Turn.THROUGH) continue;
+      var in = graph.roads.get(guide.incoming());
+      var out = graph.roads.get(guide.outgoing());
+      int start = in.laneTurns().indexOf(Network.Turn.THROUGH);
+      if (start < 1) continue;
+      assertEquals(Math.min(out.lanes() - 1, guide.incomingLane() - start), guide.outgoingLane());
+      checked++;
+    }
+    assertTrue(checked >= 4);
+  }
+
+  @Test
   void dedicatedTurnsFollowContinuousConflictFreeConnectors() {
     var graph = HistoricalIntersection.mcBeanValencia(true);
     var sim =

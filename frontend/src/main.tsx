@@ -1,15 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Gauge,
+  Maximize2,
+  Minimize2,
+  Car,
+  PanelsTopLeft,
+  CircleHelp,
+  X,
+  Menu,
   Activity,
   ArrowDownToLine,
   ArrowRight,
   BarChart3,
   ChevronRight,
-  Clock3,
   Database,
   FlaskConical,
-  GitBranch,
   Layers3,
   Map as MapIcon,
   Pause,
@@ -52,7 +58,11 @@ import type {
   State,
   Strategy,
 } from "./types";
+import "@fontsource-variable/inter";
 import "./styles.css";
+import "./workspace.css";
+import NetworkPulse, { Sparkline } from "./NetworkPulse";
+
 type Page =
   | "Operations"
   | "Scenarios"
@@ -144,12 +154,14 @@ function Metric({
   value,
   unit,
   sub,
+  trend,
   icon: Icon,
 }: {
   label: string;
   value: string | number;
   unit?: string;
   sub?: string;
+  trend?: React.ReactNode;
   icon?: typeof Activity;
 }) {
   return (
@@ -160,6 +172,7 @@ function Metric({
       <div className="metric-value">
         {value}
         <small>{unit}</small>
+        {trend}
       </div>
       {sub && <div className="metric-sub">{sub}</div>}
     </div>
@@ -189,9 +202,31 @@ function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [page]);
-  const [guideOpen, setGuideOpen] = useState(
-    () => localStorage.getItem("flow-guide-dismissed") !== "yes",
-  );
+  const [menu, setMenu] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [focus, setFocus] = useState(false);
+  useEffect(() => {
+    setFocus(false);
+  }, [page]);
+  useEffect(() => {
+    if (!focus) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFocus(false);
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [focus]);
+  useEffect(() => {
+    if (!selected || page !== "Operations") return;
+    const box = document.querySelector(".console .inspector");
+    if (!box) return;
+    box.scrollTop = 0;
+    if (
+      window.matchMedia("(max-width:1060px)").matches ||
+      box.getBoundingClientRect().bottom < 80
+    )
+      box.scrollIntoView({ block: "start" });
+  }, [selected, page]);
   const [baseline, setBaseline] = useState<Baseline | null>(null);
   useEffect(() => {
     api<Baseline>("/baseline")
@@ -675,26 +710,51 @@ function App() {
     .slice(0, 8);
   const roadOptions = Object.values(state?.network.roads ?? {});
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">
-            <Route size={25} />
-          </div>
-          <div>
-            <strong>
-              FLOW<span>.</span>
-            </strong>
-            <small>TRAFFIC INTELLIGENCE</small>
-          </div>
+    <div
+      className={
+        "shell " +
+        (page === "Operations" ? "operations " : "") +
+        (focus ? "focus-map" : "")
+      }
+    >
+      <aside className={"sidebar" + (menu ? " menu-open" : "")}>
+        <div className="brand" title="FLOW Traffic Intelligence">
+          <svg
+            width="36"
+            height="32"
+            viewBox="0 0 36 32"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M2 8H18L24 2H34M2 16H18L24 10H34M2 24H18L24 18H32"
+              stroke="currentColor"
+              strokeWidth="4"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <strong>FLOW</strong>
         </div>
-        <div className="side-section">WORKSPACE</div>
+        <button
+          className="nav-toggle"
+          aria-expanded={menu}
+          aria-label="Workspace menu"
+          onClick={() => setMenu(!menu)}
+        >
+          {page}
+          {menu ? <X size={17} /> : <Menu size={17} />}
+        </button>
         <nav>
           {nav.map(({ name, icon: Icon }) => (
             <button
               key={name}
+              aria-current={page === name ? "page" : undefined}
+              title={name}
               className={"nav-item " + (page === name ? "active" : "")}
-              onClick={() => setPage(name)}
+              onClick={() => {
+                setMenu(false);
+                setPage(name);
+              }}
             >
               <Icon size={18} />
               {name}
@@ -704,46 +764,42 @@ function App() {
             </button>
           ))}
         </nav>
-        <div className="side-section">NETWORK</div>
-        <div className="network-summary">
-          <div className="network-icon">
-            <GitBranch size={19} />
-          </div>
-          <div>
-            <b>{state?.source ?? "Loading network"}</b>
-            <small>
-              {Object.keys(state?.network.roads ?? {}).length} directed roads
-            </small>
-          </div>
+        <div className="file-tools" onClick={() => setMenu(false)}>
+          <button
+            aria-label="Import OSM XML"
+            title="Import OSM XML"
+            className="file-action"
+            onClick={() => fileRef.current?.click()}
+          >
+            <Upload size={15} /> Import OSM XML
+          </button>
+          <button
+            aria-label="Save scenario"
+            title="Save scenario"
+            className="file-action"
+            onClick={async () => {
+              try {
+                download(
+                  "flow-scenario.json",
+                  JSON.stringify(await api("/scenario"), null, 2),
+                  "application/json",
+                );
+              } catch (e) {
+                setError((e as Error).message);
+              }
+            }}
+          >
+            <ArrowDownToLine size={15} /> Save scenario
+          </button>
+          <button
+            aria-label="Load saved scenario"
+            title="Load saved scenario"
+            className="file-action"
+            onClick={() => scenarioRef.current?.click()}
+          >
+            <Upload size={15} /> Load saved scenario
+          </button>
         </div>
-        <button
-          className="ghost side-button"
-          onClick={() => fileRef.current?.click()}
-        >
-          <Upload size={15} /> Import OSM XML
-        </button>
-        <button
-          className="ghost side-button"
-          onClick={async () => {
-            try {
-              download(
-                "flow-scenario.json",
-                JSON.stringify(await api("/scenario"), null, 2),
-                "application/json",
-              );
-            } catch (e) {
-              setError((e as Error).message);
-            }
-          }}
-        >
-          <ArrowDownToLine size={15} /> Save scenario
-        </button>
-        <button
-          className="ghost side-button"
-          onClick={() => scenarioRef.current?.click()}
-        >
-          <Upload size={15} /> Load saved scenario
-        </button>
         <input
           ref={scenarioRef}
           type="file"
@@ -798,37 +854,37 @@ function App() {
             />
             <div>
               <b>{connected ? "Stream connected" : "Reconnecting"}</b>
-              <small>Local simulation service</small>
             </div>
-          </div>
-          <div className="version">
-            FLOW / ENGINE 1.0 <span>●</span>
           </div>
         </div>
       </aside>
       <main>
-        <header className="topbar">
-          <div className="breadcrumb">
-            Workspace <ChevronRight size={14} /> <b>{page}</b>
-          </div>
-          <div className="top-actions">
-            <span className="tag">
-              <Database size={13} />{" "}
-              {historicalProfile
-                ? "HISTORICAL DEMAND · SIMULATED"
-                : state?.network.demandMovements?.length
-                  ? "WEIGHTED DEMAND · SIMULATED"
-                  : "SIMULATED DATA"}
-            </span>
-            <button className="ghost" onClick={() => setPage("Scenarios")}>
-              <Plus size={16} /> New scenario
-            </button>
-          </div>
-        </header>
+        {page !== "Operations" && (
+          <header className="topbar">
+            <div className="breadcrumb">
+              Workspace <ChevronRight size={14} /> <b>{page}</b>
+            </div>
+            <div className="top-actions">
+              <span className="tag">
+                <Database size={13} />{" "}
+                {historicalProfile
+                  ? "HISTORICAL DEMAND · SIMULATED"
+                  : state?.network.demandMovements?.length
+                    ? "WEIGHTED DEMAND · SIMULATED"
+                    : "SIMULATED DATA"}
+              </span>
+              <button className="ghost" onClick={() => setPage("Scenarios")}>
+                <Plus size={16} /> New scenario
+              </button>
+            </div>
+          </header>
+        )}
         <div className="body">
           <div className="page-heading">
             <div>
-              <div className="eyebrow">FLOW / {page.toUpperCase()}</div>
+              {page !== "Operations" && (
+                <div className="eyebrow">FLOW / {page.toUpperCase()}</div>
+              )}
               <h1>
                 {page === "Operations"
                   ? "Network operations"
@@ -842,24 +898,37 @@ function App() {
                           ? "Performance analysis"
                           : "System diagnostics"}
               </h1>
-              <p>
-                {page === "Operations"
-                  ? "Explore traffic dynamics and measure how software-based interventions affect network efficiency."
-                  : page === "Scenarios"
+              {page === "Operations" ? (
+                <div className="source-title">
+                  {state?.source ?? "Loading network"}
+                </div>
+              ) : (
+                <p>
+                  {page === "Scenarios"
                     ? "Choose a physical road layout and inspect its topology before loading."
                     : page === "Optimization"
-                      ? "Configure genuine algorithms for signals, routing and vehicle coordination."
+                      ? "Set signal timing, choose routes and coordinate vehicles."
                       : page === "Experiments"
                         ? "Configure reproducible tests across traffic management strategies."
                         : page === "Analytics"
                           ? "Compare measured outcomes and inspect congestion dynamics."
                           : "Inspect engine processing, transport connection, and resource usage."}
-              </p>
+                </p>
+              )}
             </div>
             {page === "Operations" && (
               <div className="heading-actions">
-                <button className="ghost" onClick={() => setPage("Analytics")}>
-                  <BarChart3 size={16} /> Analytics
+                <button
+                  className="help"
+                  title="Guided experiment"
+                  aria-label="Guided experiment"
+                  onClick={() => setGuideOpen(!guideOpen)}
+                >
+                  <CircleHelp size={18} />
+                </button>
+                <button className="ghost" onClick={() => setPage("Scenarios")}>
+                  <PanelsTopLeft size={16} />
+                  New scenario
                 </button>
                 <button
                   className="primary"
@@ -886,29 +955,6 @@ function App() {
               </button>
             </div>
           )}
-          {page === "Operations" &&
-            historicalProfile &&
-            state?.network.demandMovements && (
-              <div className="result-info">
-                <b>Historical measured demand</b> ·{" "}
-                {number(
-                  state.network.demandMovements.reduce(
-                    (sum, movement) => sum + movement.count,
-                    0,
-                  ),
-                )}{" "}
-                recorded veh/h · {number((state?.config.demand ?? 0) * 3600)}{" "}
-                configured veh/h · April 11, 2017 · OSM-derived geometry ·
-                modeled signal timing and driving.{" "}
-                <a
-                  href={`https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=${historicalProfile.id.includes("magic") ? 70 : 67}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  View source
-                </a>
-              </div>
-            )}
           {page === "Scenarios" && (
             <ScenarioLibrary
               catalog={catalog}
@@ -952,6 +998,7 @@ function App() {
                     <button
                       className="ghost"
                       onClick={() => {
+                        setGuideOpen(false);
                         const entry = catalog.find((e) => e.id === "four-way");
                         if (entry)
                           void loadCatalog(entry, {
@@ -970,41 +1017,52 @@ function App() {
                       aria-label="Dismiss introduction"
                       onClick={() => {
                         setGuideOpen(false);
-                        localStorage.setItem("flow-guide-dismissed", "yes");
                       }}
                     >
                       Dismiss
                     </button>
                   </div>
                 )}
-                <QuickControls
-                  draft={config}
-                  active={state.config}
-                  onChange={setConfig}
-                  onDemand={applyDemand}
-                  onApply={reset}
-                  onLibrary={() => setPage("Scenarios")}
-                  onOptimization={() => setPage("Optimization")}
-                  onGuide={() => setGuideOpen((open) => !open)}
-                  busy={busy}
-                />
-                <div className="metrics-strip">
+                <div
+                  tabIndex={0}
+                  aria-label="Network metrics"
+                  className="metrics-strip"
+                  title="Up to 180 recent samples, each chart scaled from zero to its own peak."
+                >
                   <Metric
                     label="Active vehicles"
-                    icon={Activity}
+                    trend={
+                      <Sparkline
+                        history={history}
+                        measure={(p) => p.metrics.active}
+                      />
+                    }
+                    icon={Car}
                     value={m.active}
                     sub={m.pending + " waiting to enter"}
                   />
                   <Metric
                     label="Throughput"
+                    trend={
+                      <Sparkline
+                        history={history}
+                        measure={(p) => p.metrics.throughput}
+                      />
+                    }
                     icon={Route}
                     value={number(m.throughput)}
                     unit=" veh/h"
                     sub={m.exited + " completed trips"}
                   />
                   <Metric
-                    label="Mean vehicle speed"
-                    icon={Clock3}
+                    label="Mean speed"
+                    trend={
+                      <Sparkline
+                        history={history}
+                        measure={(p) => p.metrics.meanSpeed}
+                      />
+                    }
+                    icon={Gauge}
                     value={
                       m.meanSpeed == null ? "—" : number(m.meanSpeed * 3.6, 1)
                     }
@@ -1016,38 +1074,72 @@ function App() {
                     }
                   />
                   <Metric
-                    label="Mean stopped delay"
+                    label="Mean wait"
+                    trend={
+                      <Sparkline
+                        history={history}
+                        measure={(p) =>
+                          p.metrics.entered ? p.metrics.meanDelay : undefined
+                        }
+                      />
+                    }
                     icon={TrafficCone}
-                    value={number(m.meanDelay, 1)}
+                    value={m.entered ? number(m.meanDelay, 1) : "—"}
                     unit=" s"
                     sub={m.stops + " stop events"}
                   />
                   <Metric
                     label="Congested roads"
+                    trend={
+                      <Sparkline
+                        history={history}
+                        measure={(p) =>
+                          p.roads.filter((r) => r.occupancy > 0.42).length
+                        }
+                      />
+                    }
                     icon={Zap}
                     value={number(
                       s.roads.filter((r) => r.occupancy > 0.42).length,
                     )}
-                    sub={m.hardBrakes + " hard braking events"}
+                    sub="Over 42% occupancy"
                   />
                 </div>
                 <div className="workspace">
                   <Panel
                     title="Network map"
                     extra={
-                      <div className="inline">
-                        <span className="subtle">{state.source}</span>
-                        <span className="tiny-tag">
-                          {effectivePolicy(state.config)
-                            .signalMode.replaceAll("_", " ")
-                            .toLowerCase()}{" "}
-                          · {effectivePolicy(state.config).algorithm}
+                      <>
+                        <span className="context">
+                          {historicalProfile
+                            ? "Historical demand"
+                            : state.network.demandMovements?.length
+                              ? "Weighted demand"
+                              : "Simulated demand"}{" "}
+                          ·{" "}
+                          {s.signals.length
+                            ? effectivePolicy(state.config)
+                                .signalMode.replaceAll("_", " ")
+                                .toLowerCase() + " signals"
+                            : "no signals"}
                         </span>
-                      </div>
+                        <button
+                          className="expand-map"
+                          title={focus ? "Exit focus (Esc)" : "Expand map"}
+                          aria-label={focus ? "Exit focus" : "Expand map"}
+                          onClick={() => setFocus(!focus)}
+                        >
+                          {focus ? (
+                            <Minimize2 size={16} />
+                          ) : (
+                            <Maximize2 size={16} />
+                          )}
+                        </button>
+                      </>
                     }
                     className="map-panel"
                   >
-                    <div className="map-toolbar">
+                    <div className="map-toolbar" aria-label="Map layers">
                       <span>
                         <Layers3 size={16} /> Layers
                       </span>
@@ -1072,7 +1164,10 @@ function App() {
                       running={state.running}
                       speed={state.speed}
                       layers={layers}
-                      onSelect={setSelected}
+                      onSelect={(selection) => {
+                        setSelected(selection);
+                        setFocus(false);
+                      }}
                       selected={selected}
                     />
                     <div className="playback">
@@ -1113,7 +1208,11 @@ function App() {
                       <span className="subtle">
                         {formatTime(Math.max(0, 1800 - s.time))} left
                       </span>
-                      <span className="playback-status">
+                      <span
+                        className={
+                          "playback-status " + (state.running ? "playing" : "")
+                        }
+                      >
                         {s.time >= 1800
                           ? "Complete"
                           : state.running
@@ -1137,13 +1236,20 @@ function App() {
                       </Field>
                     </div>
                   </Panel>
-                  <Panel
-                    title="Entity inspector"
-                    extra={<Search size={16} />}
-                    className="inspector"
-                  >
+                  <div className="console">
                     {selected ? (
-                      <>
+                      <Panel
+                        title="Entity inspector"
+                        extra={
+                          <button
+                            aria-label="Close inspector"
+                            onClick={() => setSelected(null)}
+                          >
+                            <X size={16} />
+                          </button>
+                        }
+                        className="inspector"
+                      >
                         <div className="inspector-title">
                           <span className="tiny-tag">
                             {selected.kind.toUpperCase()}
@@ -1467,59 +1573,87 @@ function App() {
                             Entity is no longer active.
                           </div>
                         )}
-                      </>
+                        {selected &&
+                          s.events?.filter((e) => e.entity === selected.id)
+                            .length > 0 && (
+                            <div className="related">
+                              <h4>RECENT EVENTS</h4>
+                              {s.events
+                                .filter((e) => e.entity === selected.id)
+                                .slice(-4)
+                                .reverse()
+                                .map((e, i) => (
+                                  <div className="event-item" key={i}>
+                                    <b>
+                                      {formatTime(e.time)} · {e.type}
+                                    </b>
+                                    <small>{e.detail}</small>
+                                  </div>
+                                ))}
+                            </div>
+                          )}
+                        <div className="inspector-footer">
+                          <h4>SCENARIO CONFIGURATION</h4>
+                          <dl className="details">
+                            <dt>Seed</dt>
+                            <dd>{state.config.seed}</dd>
+                            <dt>Demand</dt>
+                            <dd>{number(state.config.demand * 3600)} veh/h</dd>
+                            <dt>AV adoption</dt>
+                            <dd>{number(state.config.autonomy * 100)}%</dd>
+                            <dt>Incidents</dt>
+                            <dd>{s.incidents.length}</dd>
+                          </dl>
+                          <button
+                            className="ghost full"
+                            onClick={() => setPage("Experiments")}
+                          >
+                            <Settings2 size={15} /> Configure scenario
+                          </button>
+                        </div>
+                      </Panel>
                     ) : (
-                      <div className="inspector-empty">
-                        <div className="target-icon">
-                          <Search size={25} />
-                        </div>
-                        <h3>Inspect the network</h3>
-                        <p>
-                          Select a road, vehicle, or intersection on the map to
-                          view state and relationships.
-                        </p>
-                      </div>
+                      <NetworkPulse
+                        snapshot={s}
+                        network={state.network}
+                        select={setSelected}
+                      />
                     )}
-                    {selected &&
-                      s.events?.filter((e) => e.entity === selected.id).length >
-                        0 && (
-                        <div className="related">
-                          <h4>RECENT EVENTS</h4>
-                          {s.events
-                            .filter((e) => e.entity === selected.id)
-                            .slice(-4)
-                            .reverse()
-                            .map((e, i) => (
-                              <div className="event-item" key={i}>
-                                <b>
-                                  {formatTime(e.time)} · {e.type}
-                                </b>
-                                <small>{e.detail}</small>
-                              </div>
-                            ))}
-                        </div>
-                      )}
-                    <div className="inspector-footer">
-                      <h4>SCENARIO CONFIGURATION</h4>
-                      <dl className="details">
-                        <dt>Seed</dt>
-                        <dd>{state.config.seed}</dd>
-                        <dt>Demand</dt>
-                        <dd>{number(state.config.demand * 3600)} veh/h</dd>
-                        <dt>AV adoption</dt>
-                        <dd>{number(state.config.autonomy * 100)}%</dd>
-                        <dt>Incidents</dt>
-                        <dd>{s.incidents.length}</dd>
-                      </dl>
-                      <button
-                        className="ghost full"
-                        onClick={() => setPage("Experiments")}
-                      >
-                        <Settings2 size={15} /> Configure scenario
-                      </button>
-                    </div>
-                  </Panel>
+                    <QuickControls
+                      draft={config}
+                      active={state.config}
+                      onChange={setConfig}
+                      onDemand={applyDemand}
+                      onApply={reset}
+                      onOptimization={() => setPage("Optimization")}
+                      busy={busy}
+                    />
+                  </div>
                 </div>
+                {page === "Operations" &&
+                  historicalProfile &&
+                  state?.network.demandMovements && (
+                    <div className="result-info">
+                      <b>Historical measured demand</b> ·{" "}
+                      {number(
+                        state.network.demandMovements.reduce(
+                          (sum, movement) => sum + movement.count,
+                          0,
+                        ),
+                      )}{" "}
+                      recorded veh/h ·{" "}
+                      {number((state?.config.demand ?? 0) * 3600)} configured
+                      veh/h · April 11, 2017 · OSM-derived geometry · modeled
+                      signal timing and driving.{" "}
+                      <a
+                        href={`https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=${historicalProfile.id.includes("magic") ? 70 : 67}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        View source
+                      </a>
+                    </div>
+                  )}
                 <div className="bottom-grid">
                   <Panel
                     title="Network bottlenecks"
@@ -1604,12 +1738,7 @@ function App() {
                       <span> active vehicles</span>
                     </div>
                     <HistoryChart history={history} metric="active" />
-                    <div className="chart-footer">
-                      <span>
-                        {history.length ? formatTime(history[0].time) : "00:00"}
-                      </span>
-                      <span>{formatTime(s.time)}</span>
-                    </div>
+
                     <p className="panel-note">
                       Accumulation reflects entered vehicles minus completed
                       trips. Pending demand is tracked separately.
@@ -1635,7 +1764,7 @@ function App() {
                     run matched-seed trials. Signal timing is modeled.
                   </p>
                   {baseline && (
-                    <div className="result-info">
+                    <div className="result-info baseline-a">
                       <b>Baseline A · {baseline.source}</b>
                       <br />
                       {number(baseline.scenario.config.demand * 3600)} veh/h ·{" "}
@@ -1648,7 +1777,7 @@ function App() {
                       {baseline.id.slice(0, 8)}
                     </div>
                   )}
-                  <div className="result-info">
+                  <div className="result-info experiment-b">
                     <b>Experiment B · current draft</b>
                     <br />
                     {number(config.demand * 3600)} veh/h ·{" "}
@@ -2292,10 +2421,9 @@ function App() {
                     })()}
                     <Comparison trials={job.trials} />
                     <p className="panel-note">
-                      Travel times include completed trips only; compare
-                      throughput and pending demand to account for unfinished
-                      journeys. SD is the sample standard deviation across
-                      seeds.
+                      Travel times cover completed trips. Compare throughput and
+                      pending demand to account for unfinished journeys. SD is
+                      the sample standard deviation across seeds.
                     </p>
                   </>
                 ) : (

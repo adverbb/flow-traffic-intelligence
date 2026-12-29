@@ -98,7 +98,7 @@ public final class JunctionGeometry {
           if (turn == Network.Turn.UTURN) continue;
           for (int lane = 0; lane < in.lanes(); lane++)
             if (in.laneTurns().get(lane) == Network.Turn.ANY || in.laneTurns().get(lane) == turn)
-              previews.add(connector(in.id(), lane, out.id(), Math.min(lane, out.lanes() - 1)));
+              previews.add(connector(in.id(), lane, out.id(), preferredLane(in, lane, out.id())));
         }
     connections = List.copyOf(previews);
   }
@@ -168,6 +168,18 @@ public final class JunctionGeometry {
     if (angle > Math.PI / 4) return Network.Turn.RIGHT;
     if (angle < -Math.PI / 4) return Network.Turn.LEFT;
     return Network.Turn.THROUGH;
+  }
+
+  // Shared by preview arrows and the simulator before it checks downstream availability.
+  int preferredLane(Network.Road road, int lane, String next) {
+    int lanes = network.roads.get(next).lanes();
+    var turn = turn(road.id(), next);
+    if (turn == Network.Turn.RIGHT) return Math.max(0, lanes - (road.lanes() - lane));
+    if (turn == Network.Turn.THROUGH) {
+      int first = road.laneTurns().indexOf(Network.Turn.THROUGH);
+      return Math.clamp(lane - Math.max(0, first), 0, lanes - 1);
+    }
+    return Math.min(lanes - 1, lane);
   }
 
   public Connector connector(String incoming, int inLane, String outgoing, int outLane) {

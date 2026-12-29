@@ -1,11 +1,5 @@
 import { useState } from "react";
-import {
-  ChevronDown,
-  FlaskConical,
-  Play,
-  SlidersHorizontal,
-  Zap,
-} from "lucide-react";
+import { ChevronDown, Play, SlidersHorizontal, Zap } from "lucide-react";
 import { effectivePolicy, legacyPolicy, strategies } from "./types";
 import type { Config, Strategy } from "./types";
 
@@ -122,9 +116,9 @@ export default function QuickControls({
   onChange,
   onDemand,
   onApply,
-  onLibrary,
+
   onOptimization,
-  onGuide,
+
   busy,
 }: {
   draft: Config;
@@ -132,9 +126,9 @@ export default function QuickControls({
   onChange: (value: Config) => void;
   onDemand: () => void;
   onApply: () => void;
-  onLibrary: () => void;
+
   onOptimization: () => void;
-  onGuide: () => void;
+
   busy: boolean;
 }) {
   const [show, setShow] = useState(true);
@@ -151,18 +145,12 @@ export default function QuickControls({
           <SlidersHorizontal size={15} /> Experiment controls
         </h2>
         <div className="inline">
-          <button className="text-button" onClick={onGuide}>
-            Guided experiment
-          </button>
-          <button className="ghost" onClick={onLibrary}>
-            <FlaskConical size={14} /> Choose network
-          </button>
           <button
             className="ghost"
             onClick={() => setShow(!show)}
             aria-expanded={show}
           >
-            {show ? "Hide controls" : "Show controls"}
+            {show ? "Hide" : "Show"}
           </button>
           <button
             className="ghost"
@@ -184,7 +172,7 @@ export default function QuickControls({
             max={Math.floor(28800 / Math.max(1, draft.peakMultiplier))}
             step={900}
             unit="veh/h"
-            description="Requested arrivals per simulated hour. Higher volume can increase queues."
+            description="Requested arrivals per simulated hour."
             onChange={(volume) => onChange({ ...draft, demand: volume / 3600 })}
           />
           <button
@@ -202,7 +190,7 @@ export default function QuickControls({
           max={100}
           step={5}
           unit="%"
-          description="Share of autonomous drivers. Changes with restart."
+          description="Changes take effect on restart."
           onChange={(n) => onChange({ ...draft, autonomy: n / 100 })}
         />
         <div className="field">
@@ -257,7 +245,7 @@ export default function QuickControls({
           </select>
           <small className="control-note">
             {presets.find((p) => p.name === preset)?.description ??
-              "Mix any traffic condition with the existing layout."}
+              "Presets change the settings above."}
           </small>
           <button className="primary" disabled={busy} onClick={onApply}>
             <Play size={14} /> Apply & restart
