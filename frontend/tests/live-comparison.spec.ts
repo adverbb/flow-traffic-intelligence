@@ -51,6 +51,8 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
     name: "Mean stopped wait per entrant history",
   });
   await expect(queueHistory).toHaveCount(0);
+  const summary = page.getByRole("region", { name: "Results at a glance" });
+  await expect(summary).toContainText("Waiting for traffic demand");
   await page.getByLabel("Comparison speed").selectOption("16");
   await page.getByRole("button", { name: "Play both" }).click();
   await expect
@@ -65,6 +67,41 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
   expect(paused.fixed.metrics.requested).toBe(
     paused.optimized.metrics.requested,
   );
+  const countQueued = (roads: { queue: number }[]) =>
+    roads.reduce((sum, road) => sum + road.queue, 0);
+  const differences = [
+    countQueued(paused.fixed.roads) - countQueued(paused.optimized.roads),
+    Number(
+      (
+        paused.fixed.metrics.meanDelay - paused.optimized.metrics.meanDelay
+      ).toFixed(1),
+    ),
+    paused.optimized.metrics.exited - paused.fixed.metrics.exited,
+    paused.fixed.metrics.pending - paused.optimized.metrics.pending,
+  ];
+  const improving = differences.filter((change) => change > 0).length;
+  const worsening = differences.filter((change) => change < 0).length;
+  await expect(summary.locator('[data-effect="better"]')).toHaveCount(
+    improving,
+  );
+  await expect(summary.locator('[data-effect="worse"]')).toHaveCount(worsening);
+  await expect(summary.locator(".live-summary-verdict")).toHaveText(
+    improving && worsening
+      ? "Mixed results so far"
+      : improving
+        ? "Adaptive is ahead so far"
+        : worsening
+          ? "Fixed timing is ahead so far"
+          : "No difference so far",
+  );
+  const queueChange = differences[0];
+  if (queueChange)
+    await expect(
+      summary.getByText("Vehicles queued now").locator(".."),
+    ).toContainText(
+      Math.abs(queueChange) + (queueChange > 0 ? " fewer" : " more"),
+    );
+  await page.getByText("Exact values for both runs", { exact: true }).click();
   const waits = page
     .locator(".live-outcome")
     .filter({ hasText: "Mean stopped wait" });

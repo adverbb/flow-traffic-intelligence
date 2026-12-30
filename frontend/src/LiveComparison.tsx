@@ -51,54 +51,134 @@ function recordFrame(
   };
 }
 
-function Outcome({
-  label,
-  fixed,
-  optimized,
-  digits = 0,
+function outcome(
+  label: string,
+  fixed: number | null,
+  optimized: number | null,
   suffix = "",
   lower = true,
-  optimizedName,
-}: {
-  label: string;
-  fixed: number | null;
-  optimized: number | null;
-  digits?: number;
-  suffix?: string;
-  lower?: boolean;
-  optimizedName: string;
-}) {
-  const delta = fixed === null || optimized === null ? null : optimized - fixed;
-  const rounded = delta === null ? null : Number(delta.toFixed(digits));
+) {
+  const digits = suffix === " s" ? 1 : 0;
+  const delta =
+    fixed === null || optimized === null
+      ? null
+      : Number((optimized - fixed).toFixed(digits));
   const format = (value: number | null) =>
     value === null ? "—" : number(value, digits) + suffix;
+  const change = delta
+    ? format(Math.abs(delta)) +
+      (suffix === " s"
+        ? delta < 0
+          ? " shorter"
+          : " longer"
+        : delta < 0
+          ? " fewer"
+          : " more")
+    : delta === 0
+      ? "No difference"
+      : "Awaiting entries";
+  const effect = delta ? (delta < 0 === lower ? "better" : "worse") : null;
+  return {
+    label,
+    fixed: format(fixed),
+    optimized: format(optimized),
+    change,
+    effect,
+  };
+}
+
+type Outcome = ReturnType<typeof outcome>;
+
+function ResultsSummary({
+  outcomes,
+  controller,
+  hasTraffic,
+  longerQueue,
+}: {
+  outcomes: Outcome[];
+  controller: string;
+  hasTraffic: boolean;
+  longerQueue?: { approach: string; extra: number };
+}) {
+  const gains = outcomes.filter((metric) => metric.effect === "better");
+  const losses = outcomes.filter((metric) => metric.effect === "worse");
+  const headline = !hasTraffic
+    ? "Waiting for traffic demand"
+    : gains.length && losses.length
+      ? "Mixed results so far"
+      : gains.length
+        ? controller + " is ahead so far"
+        : losses.length
+          ? "Fixed timing is ahead so far"
+          : "No difference so far";
+  return (
+    <section
+      className="panel live-summary"
+      aria-labelledby="live-summary-title"
+    >
+      <div className="panel-heading">
+        <h2 id="live-summary-title">Results at a glance</h2>
+        <span>Single matched run</span>
+      </div>
+      <div className="live-summary-body">
+        <p className="live-summary-verdict">{headline}</p>
+        {hasTraffic && (gains.length > 0 || losses.length > 0) && (
+          <div className="live-summary-columns">
+            {[
+              { title: "Where " + controller + " helped", metrics: gains },
+              { title: "Where " + controller + " did worse", metrics: losses },
+            ].map((group) => (
+              <div key={group.title}>
+                <h3>{group.title}</h3>
+                {group.metrics.length ? (
+                  <ul>
+                    {group.metrics.map((metric) => (
+                      <li key={metric.label}>
+                        <span>{metric.label}</span>
+                        <b data-effect={metric.effect}>{metric.change}</b>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>None across the network so far</p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {hasTraffic && longerQueue && (
+          <p className="live-summary-approach">
+            <a href="#live-approach-detail">{longerQueue.approach}</a> has the
+            largest increase at the selected junction, with{" "}
+            <b>
+              {number(longerQueue.extra)} more{" "}
+              {longerQueue.extra === 1 ? "vehicle" : "vehicles"} queued
+            </b>{" "}
+            under {controller}.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function OutcomeCard({
+  metric,
+  optimizedName,
+}: {
+  metric: Outcome;
+  optimizedName: string;
+}) {
   return (
     <div className="live-outcome">
-      <strong>{label}</strong>
+      <strong>{metric.label}</strong>
       <span>
-        Fixed <b>{format(fixed)}</b>
+        Fixed <b>{metric.fixed}</b>
       </span>
       <span>
-        {optimizedName} <b>{format(optimized)}</b>
+        {optimizedName} <b>{metric.optimized}</b>
       </span>
-      <small
-        data-effect={
-          rounded ? (rounded < 0 === lower ? "better" : "worse") : undefined
-        }
-      >
-        {rounded !== null && rounded !== 0
-          ? format(Math.abs(rounded)) +
-            (suffix === " s"
-              ? rounded < 0
-                ? " shorter"
-                : " longer"
-              : rounded < 0
-                ? " fewer"
-                : " more")
-          : rounded === 0
-            ? "No difference"
-            : "Awaiting entries"}
-      </small>
+      <small data-effect={metric.effect}>{metric.change}</small>
     </div>
   );
 }
@@ -231,6 +311,36 @@ function ComparisonRun({
   const optimizedRoads = new Map(
     optimized.roads.map((road) => [road.id, road]),
   );
+  const outcomes = [
+    outcome("Vehicles queued now", queued(fixed), queued(optimized)),
+    outcome(
+      "Mean stopped wait per entrant",
+      meanWait(fixed),
+      meanWait(optimized),
+      " s",
+    ),
+    outcome(
+      "Trips completed",
+      fixed.metrics.exited,
+      optimized.metrics.exited,
+      "",
+      false,
+    ),
+    outcome(
+      "Waiting to enter",
+      fixed.metrics.pending,
+      optimized.metrics.pending,
+    ),
+  ];
+  let longerQueue: { approach: string; extra: number } | undefined;
+  for (const road of inbound) {
+    const current = optimizedRoads.get(road.id);
+    if (!current) continue;
+    const extra = current.queue - road.queue;
+    if (extra > (longerQueue?.extra ?? 0)) {
+      longerQueue = { approach: session.network.roads[road.id].from, extra };
+    }
+  }
 
   return (
     <>
@@ -266,6 +376,12 @@ function ComparisonRun({
           <b>{number(fixed.metrics.requested)}</b> arrivals per run so far
         </span>
       </div>
+      <ResultsSummary
+        outcomes={outcomes}
+        controller={controller}
+        hasTraffic={fixed.metrics.requested > 0}
+        longerQueue={longerQueue}
+      />
       <details className="panel comparison-explainer">
         <summary>How to read the comparison</summary>
         <dl>
@@ -300,35 +416,18 @@ function ComparisonRun({
           </div>
         </dl>
       </details>
-      <div className="live-outcomes" aria-label="Live impact">
-        <Outcome
-          optimizedName={controller}
-          label="Vehicles queued now"
-          fixed={queued(fixed)}
-          optimized={queued(optimized)}
-        />
-        <Outcome
-          optimizedName={controller}
-          label="Mean stopped wait per entrant"
-          fixed={meanWait(fixed)}
-          optimized={meanWait(optimized)}
-          digits={1}
-          suffix=" s"
-        />
-        <Outcome
-          optimizedName={controller}
-          label="Trips completed"
-          fixed={fixed.metrics.exited}
-          optimized={optimized.metrics.exited}
-          lower={false}
-        />
-        <Outcome
-          optimizedName={controller}
-          label="Waiting to enter"
-          fixed={fixed.metrics.pending}
-          optimized={optimized.metrics.pending}
-        />
-      </div>
+      <details className="panel comparison-explainer">
+        <summary>Exact values for both runs</summary>
+        <div className="live-outcomes" aria-label="Live impact">
+          {outcomes.map((metric) => (
+            <OutcomeCard
+              key={metric.label}
+              metric={metric}
+              optimizedName={controller}
+            />
+          ))}
+        </div>
+      </details>
       <LiveComparisonCharts
         history={view.history}
         optimizedName={controllerNames[mode]}
@@ -367,7 +466,7 @@ function ComparisonRun({
         ))}
       </div>
       {inbound.length > 0 && (
-        <section className="panel live-approaches">
+        <section className="panel live-approaches" id="live-approach-detail">
           <div className="panel-heading">
             <h2>Approach comparison · {junction}</h2>
           </div>

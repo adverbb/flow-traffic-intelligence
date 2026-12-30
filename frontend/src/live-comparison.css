@@ -242,3 +242,60 @@
     border-top: 1px solid var(--line);
   }
 }
+
+.live-summary .panel-heading > span,
+.live-summary-columns p {
+  font-size: 12px;
+  color: var(--muted);
+}
+.live-summary-body,
+.comparison-explainer .live-outcomes {
+  padding: 12px 15px;
+}
+.live-summary-verdict {
+  font-size: 17px;
+  font-weight: 650;
+  margin: 0;
+}
+.live-summary-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr));
+  gap: 10px 28px;
+  margin-top: 13px;
+}
+.live-summary-columns h3 {
+  font-size: 12px;
+  margin: 0 0 5px;
+}
+.live-summary-columns ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.live-summary-columns li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--muted);
+}
+.live-summary-columns li b {
+  white-space: nowrap;
+}
+.live-summary [data-effect="better"] {
+  color: var(--accent);
+}
+.live-summary [data-effect="worse"] {
+  color: #ff9b9d;
+}
+.live-summary-columns p {
+  margin: 0;
+}
+.live-summary-approach {
+  border-top: 1px solid var(--line);
+  margin: 12px 0 0;
+  padding-top: 9px;
+  color: var(--muted);
+  line-height: 1.5;
+}
