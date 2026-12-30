@@ -207,7 +207,16 @@ function App() {
   }, [page]);
   const [compareLive, setCompareLive] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState<boolean | null>(null);
+  const [guideDismissed, setGuideDismissed] = useState(
+    () => localStorage.getItem("flow-start-guide-dismissed") === "yes",
+  );
+  const showGuide = guideOpen ?? (!guideDismissed && snapshot?.tick === 0);
+  function dismissGuide() {
+    localStorage.setItem("flow-start-guide-dismissed", "yes");
+    setGuideDismissed(true);
+    setGuideOpen(false);
+  }
   const [focus, setFocus] = useState(false);
   useEffect(() => {
     setFocus(false);
@@ -471,7 +480,7 @@ function App() {
         ? { ...override, demand: 5000 / 3600, peakMultiplier: 1 }
         : override;
     if (
-      effectivePolicy(config).signalMode === "COORDINATED" &&
+      effectivePolicy(override).signalMode === "COORDINATED" &&
       entry.id !== "arterial"
     ) {
       if (
@@ -482,13 +491,23 @@ function App() {
         return;
       draft = {
         ...draft,
-        optimization: { ...effectivePolicy(config), signalMode: "FIXED" },
+        optimization: { ...effectivePolicy(override), signalMode: "FIXED" },
       };
     }
     const result = await action("/catalog", { id: entry.id, config: draft });
     if (result) {
       setConfig(result.config);
       setPage("Operations");
+    }
+    return result;
+  }
+  async function openExampleComparison() {
+    const entry = catalog.find((item) => item.id === "mcbean-valencia-am");
+    if (!entry) return;
+    const loaded = await loadCatalog(entry, initial);
+    if (loaded) {
+      dismissGuide();
+      setCompareLive(true);
     }
   }
   async function applyDemand() {
@@ -926,6 +945,11 @@ function App() {
                   className="ghost"
                   aria-pressed={compareLive}
                   disabled={!compareLive && !s?.signals.length}
+                  title={
+                    s?.signals.length
+                      ? undefined
+                      : "Load a scenario with traffic lights to compare controllers"
+                  }
                   onClick={() => setCompareLive(!compareLive)}
                 >
                   <GitCompare size={16} />{" "}
@@ -935,9 +959,10 @@ function App() {
                   <>
                     <button
                       className="help"
-                      title="Guided experiment"
-                      aria-label="Guided experiment"
-                      onClick={() => setGuideOpen(!guideOpen)}
+                      title="Getting started"
+                      aria-label="Getting started"
+                      aria-expanded={showGuide}
+                      onClick={() => setGuideOpen(!showGuide)}
                     >
                       <CircleHelp size={18} />
                     </button>
@@ -1013,43 +1038,32 @@ function App() {
               <div className="empty">Connecting to simulation engine…</div>
             ) : (
               <>
-                {guideOpen && (
-                  <div className="guide-strip">
+                {showGuide && (
+                  <section className="guide-strip" aria-label="Getting started">
                     <div className="guide-text">
-                      <strong>Start with a simple experiment</strong>
+                      <strong>Can better signals shorten the wait?</strong>
                       <span>
-                        Load a four-way intersection, run light traffic, then
-                        increase demand. Watch queues form and compare
-                        fixed-time signals with optimization algorithms.
+                        Try a Santa Clarita intersection with historical traffic
+                        demand. Play fixed and adaptive signals together and
+                        compare the queues.
                       </span>
                     </div>
                     <button
                       className="ghost"
-                      onClick={() => {
-                        setGuideOpen(false);
-                        const entry = catalog.find((e) => e.id === "four-way");
-                        if (entry)
-                          void loadCatalog(entry, {
-                            ...config,
-                            demand: 0.5,
-                            autonomy: 0,
-                            strategy: "FIXED",
-                            optimization: legacyPolicy("FIXED"),
-                          });
-                      }}
+                      disabled={
+                        busy ||
+                        !catalog.some(
+                          (entry) => entry.id === "mcbean-valencia-am",
+                        )
+                      }
+                      onClick={openExampleComparison}
                     >
-                      Try four-way intersection
+                      Open example comparison <ArrowRight size={15} />
                     </button>
-                    <button
-                      className="text-button"
-                      aria-label="Dismiss introduction"
-                      onClick={() => {
-                        setGuideOpen(false);
-                      }}
-                    >
+                    <button className="text-button" onClick={dismissGuide}>
                       Dismiss
                     </button>
-                  </div>
+                  </section>
                 )}
                 <div
                   tabIndex={0}
@@ -1102,7 +1116,7 @@ function App() {
                     }
                   />
                   <Metric
-                    label="Mean wait"
+                    label="Average stopped wait"
                     trend={
                       <Sparkline
                         history={history}

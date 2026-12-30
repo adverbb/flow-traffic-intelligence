@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Play, SlidersHorizontal, Zap } from "lucide-react";
+import { Play, SlidersHorizontal, Zap } from "lucide-react";
 import { effectivePolicy, legacyPolicy, strategies } from "./types";
 import type { Config, Strategy } from "./types";
 
@@ -131,9 +131,7 @@ export default function QuickControls({
 
   busy: boolean;
 }) {
-  const [show, setShow] = useState(true);
-  const [expanded, setExpanded] = useState(false),
-    [preset, setPreset] = useState("");
+  const [preset, setPreset] = useState("");
   const policy = effectivePolicy(draft);
   const customPolicy =
     JSON.stringify(policy) !== JSON.stringify(legacyPolicy(draft.strategy));
@@ -144,26 +142,11 @@ export default function QuickControls({
         <h2>
           <SlidersHorizontal size={15} /> Experiment controls
         </h2>
-        <div className="inline">
-          <button
-            className="ghost"
-            onClick={() => setShow(!show)}
-            aria-expanded={show}
-          >
-            {show ? "Hide" : "Show"}
-          </button>
-          <button
-            className="ghost"
-            onClick={() => {
-              setShow(true);
-              setExpanded(!expanded);
-            }}
-          >
-            <ChevronDown size={15} /> {expanded ? "Basic" : "Advanced"}
-          </button>
-        </div>
+        <small className="control-note">
+          {Math.round(active.demand * 3600).toLocaleString()} veh/h applied
+        </small>
       </div>
-      <div className="quick-grid" hidden={!show}>
+      <div className="quick-grid">
         <div>
           <RangeControl
             label="Traffic volume"
@@ -172,7 +155,7 @@ export default function QuickControls({
             max={Math.floor(28800 / Math.max(1, draft.peakMultiplier))}
             step={900}
             unit="veh/h"
-            description="Requested arrivals per simulated hour."
+            description="How many vehicles try to enter each simulated hour."
             onChange={(volume) => onChange({ ...draft, demand: volume / 3600 })}
           />
           <button
@@ -183,123 +166,131 @@ export default function QuickControls({
             Apply demand live
           </button>
         </div>
-        <RangeControl
-          label="Autonomous adoption"
-          value={Math.round(draft.autonomy * 100)}
-          min={0}
-          max={100}
-          step={5}
-          unit="%"
-          description="Changes take effect on restart."
-          onChange={(n) => onChange({ ...draft, autonomy: n / 100 })}
-        />
-        <div className="field">
-          <span>Traffic controller</span>
-          <select
-            aria-label="Traffic controller"
-            value={customPolicy ? "CUSTOM" : draft.strategy}
-            onChange={(e) => {
-              const strategy = e.target.value as Strategy;
-              onChange({
-                ...draft,
-                strategy,
-                optimization: legacyPolicy(strategy),
-              });
-            }}
-          >
-            {customPolicy && (
-              <option value="CUSTOM" disabled>
-                Custom algorithm configuration
-              </option>
-            )}
-            {Object.entries(strategies).map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <small className="control-note">
-            Active signals:{" "}
-            {activePolicy.signalMode.replaceAll("_", " ").toLowerCase()} ·{" "}
-            {activePolicy.routingMode.replaceAll("_", " ").toLowerCase()}
-          </small>
-          <button className="ghost" onClick={onOptimization}>
-            <Zap size={14} /> Optimization algorithms
-          </button>
+      </div>
+      <details className="settings-disclosure">
+        <summary>Driver mix, signals and presets</summary>
+        <div className="quick-grid">
+          <RangeControl
+            label="Autonomous adoption"
+            value={Math.round(draft.autonomy * 100)}
+            min={0}
+            max={100}
+            step={5}
+            unit="%"
+            description="Changes take effect on restart."
+            onChange={(n) => onChange({ ...draft, autonomy: n / 100 })}
+          />
+          <div className="field">
+            <span>Traffic controller</span>
+            <select
+              aria-label="Traffic controller"
+              value={customPolicy ? "CUSTOM" : draft.strategy}
+              onChange={(e) => {
+                const strategy = e.target.value as Strategy;
+                onChange({
+                  ...draft,
+                  strategy,
+                  optimization: legacyPolicy(strategy),
+                });
+              }}
+            >
+              {customPolicy && (
+                <option value="CUSTOM" disabled>
+                  Custom algorithm configuration
+                </option>
+              )}
+              {Object.entries(strategies).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <small className="control-note">
+              Active signals:{" "}
+              {activePolicy.signalMode.replaceAll("_", " ").toLowerCase()} ·{" "}
+              {activePolicy.routingMode.replaceAll("_", " ").toLowerCase()}
+            </small>
+            <button className="ghost" onClick={onOptimization}>
+              <Zap size={14} /> Optimization algorithms
+            </button>
+          </div>
+          <div className="field">
+            <span>Traffic condition preset</span>
+            <select
+              aria-label="Traffic condition preset"
+              value={preset}
+              onChange={(e) => {
+                setPreset(e.target.value);
+                const item = presets.find((p) => p.name === e.target.value);
+                if (item) onChange({ ...draft, ...item.config });
+              }}
+            >
+              <option value="">Custom settings</option>
+              {presets.map((p) => (
+                <option key={p.name}>{p.name}</option>
+              ))}
+            </select>
+            <small className="control-note">
+              {presets.find((p) => p.name === preset)?.description ??
+                "A preset changes the draft settings. Apply to start a new run."}
+            </small>
+          </div>
         </div>
-        <div className="field">
-          <span>Traffic condition preset</span>
-          <select
-            aria-label="Traffic condition preset"
-            value={preset}
-            onChange={(e) => {
-              setPreset(e.target.value);
-              const item = presets.find((p) => p.name === e.target.value);
-              if (item) onChange({ ...draft, ...item.config });
-            }}
-          >
-            <option value="">Custom settings</option>
-            {presets.map((p) => (
-              <option key={p.name}>{p.name}</option>
-            ))}
-          </select>
-          <small className="control-note">
-            {presets.find((p) => p.name === preset)?.description ??
-              "Presets change the settings above."}
-          </small>
+        <details className="settings-disclosure">
+          <summary>Advanced parameters</summary>
+          <div className="quick-grid advanced-grid">
+            <RangeControl
+              label="Fixed green"
+              value={draft.fixedGreenSeconds}
+              min={5}
+              max={60}
+              step={1}
+              unit="s"
+              description="Duration of a fixed green phase."
+              onChange={(fixedGreenSeconds) =>
+                onChange({ ...draft, fixedGreenSeconds })
+              }
+            />
+            <RangeControl
+              label="Communication latency"
+              value={draft.latency}
+              min={0}
+              max={5}
+              step={0.1}
+              unit="s"
+              onChange={(latency) => onChange({ ...draft, latency })}
+            />
+            <RangeControl
+              label="Peak multiplier"
+              value={draft.peakMultiplier}
+              min={0}
+              max={3}
+              step={0.25}
+              unit="×"
+              onChange={(peakMultiplier) =>
+                onChange({ ...draft, peakMultiplier })
+              }
+            />
+            <div className="field">
+              <span>Random seed</span>
+              <input
+                type="number"
+                aria-label="Random seed"
+                value={draft.seed}
+                onChange={(e) => onChange({ ...draft, seed: +e.target.value })}
+              />
+              <small className="control-note">
+                Same seeds create repeatable demand sequences.
+              </small>
+            </div>
+          </div>
+        </details>
+        <div className="settings-apply">
           <button className="primary" disabled={busy} onClick={onApply}>
             <Play size={14} /> Apply & restart
           </button>
         </div>
-      </div>
-      {expanded && show && (
-        <div className="quick-grid advanced-grid">
-          <RangeControl
-            label="Fixed green"
-            value={draft.fixedGreenSeconds}
-            min={5}
-            max={60}
-            step={1}
-            unit="s"
-            description="Duration of a fixed green phase."
-            onChange={(fixedGreenSeconds) =>
-              onChange({ ...draft, fixedGreenSeconds })
-            }
-          />
-          <RangeControl
-            label="Communication latency"
-            value={draft.latency}
-            min={0}
-            max={5}
-            step={0.1}
-            unit="s"
-            onChange={(latency) => onChange({ ...draft, latency })}
-          />
-          <RangeControl
-            label="Peak multiplier"
-            value={draft.peakMultiplier}
-            min={0}
-            max={3}
-            step={0.25}
-            unit="×"
-            onChange={(peakMultiplier) =>
-              onChange({ ...draft, peakMultiplier })
-            }
-          />
-          <div className="field">
-            <span>Random seed</span>
-            <input
-              type="number"
-              aria-label="Random seed"
-              value={draft.seed}
-              onChange={(e) => onChange({ ...draft, seed: +e.target.value })}
-            />
-            <small className="control-note">
-              Same seeds create repeatable demand sequences.
-            </small>
-          </div>
-        </div>
-      )}
+      </details>
     </section>
   );
 }

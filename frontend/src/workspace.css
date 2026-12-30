@@ -1048,3 +1048,49 @@ body:has(.focus-map) {
     height: clamp(345px, calc(100vh - 353px), 400px);
   }
 }
+
+.settings-disclosure {
+  border-top: 1px solid var(--line);
+}
+.settings-disclosure summary,
+.comparison-explainer summary {
+  padding: 10px 14px;
+  cursor: pointer;
+  font-weight: 600;
+  color: #d3e2f4;
+}
+.settings-disclosure summary::marker,
+.comparison-explainer summary::marker {
+  color: var(--accent);
+}
+.settings-disclosure .settings-disclosure {
+  margin: 0 14px 10px;
+}
+.comparison-explainer dl {
+  margin: 0;
+  padding: 0 14px 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+.comparison-explainer dt {
+  color: #e5eff9;
+  font-weight: 600;
+}
+.comparison-explainer dd {
+  margin: 4px 0 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.live-intro .controller-note {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.settings-apply {
+  padding: 0 15px 14px;
+}
+.settings-apply button {
+  width: 100%;
+}

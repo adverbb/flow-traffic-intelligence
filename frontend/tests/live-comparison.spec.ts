@@ -102,3 +102,54 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
   expect(current.config).toEqual(original.config);
   expect(errors).toEqual([]);
 });
+
+test("first-run example opens a paused comparison and keeps detailed settings available", async ({
+  page,
+  request,
+}) => {
+  const reset = await request.post("/api/reset", {
+    data: {
+      size: 3,
+      config: {
+        seed: 42,
+        demand: 1.5,
+        autonomy: 0,
+        strategy: "FIXED",
+        latency: 0.1,
+        communication: true,
+        platoonSize: 4,
+      },
+    },
+  });
+  expect(reset.ok()).toBeTruthy();
+  await page.goto("/");
+  const intro = page.getByRole("region", { name: "Getting started" });
+  await expect(intro).toBeVisible();
+  await expect(page.getByLabel("Traffic volume value")).toBeVisible();
+  await expect(
+    page.getByLabel("Traffic controller", { exact: true }),
+  ).toBeHidden();
+  await page
+    .getByText("Driver mix, signals and presets", { exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Traffic controller", { exact: true }),
+  ).toBeVisible();
+  await page.getByText("Advanced parameters", { exact: true }).click();
+  await expect(page.getByLabel("Random seed", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Open example comparison" }).click();
+  await expect(page.getByRole("button", { name: "Play both" })).toBeVisible();
+  await expect(page.locator(".source-title")).toContainText(
+    "Valencia Boulevard",
+  );
+  await page.getByText("How to read the comparison", { exact: true }).click();
+  await expect(
+    page.getByText("Both runs receive the same arrivals", { exact: false }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Turn comparison off" }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Run simulation" }),
+  ).toBeEnabled();
+  await expect(intro).toHaveCount(0);
+});

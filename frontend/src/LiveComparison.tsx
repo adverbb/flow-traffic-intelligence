@@ -58,6 +58,7 @@ function Outcome({
   digits = 0,
   suffix = "",
   lower = true,
+  optimizedName,
 }: {
   label: string;
   fixed: number | null;
@@ -65,6 +66,7 @@ function Outcome({
   digits?: number;
   suffix?: string;
   lower?: boolean;
+  optimizedName: string;
 }) {
   const delta = fixed === null || optimized === null ? null : optimized - fixed;
   const rounded = delta === null ? null : Number(delta.toFixed(digits));
@@ -77,7 +79,7 @@ function Outcome({
         Fixed <b>{format(fixed)}</b>
       </span>
       <span>
-        Optimized <b>{format(optimized)}</b>
+        {optimizedName} <b>{format(optimized)}</b>
       </span>
       <small
         data-effect={
@@ -85,7 +87,14 @@ function Outcome({
         }
       >
         {rounded !== null && rounded !== 0
-          ? format(Math.abs(rounded)) + (rounded < 0 ? " fewer" : " more")
+          ? format(Math.abs(rounded)) +
+            (suffix === " s"
+              ? rounded < 0
+                ? " shorter"
+                : " longer"
+              : rounded < 0
+                ? " fewer"
+                : " more")
           : rounded === 0
             ? "No difference"
             : "Awaiting entries"}
@@ -208,6 +217,7 @@ function ComparisonRun({
     );
 
   const { fixed, optimized, running, speed } = frame;
+  const controller = controllerNames[mode];
   const complete = fixed.time >= 1800;
   const junction =
     selection?.kind === "junction"
@@ -253,16 +263,52 @@ function ComparisonRun({
           {complete ? "Complete" : running ? "Running" : "Paused"}
         </span>
         <span>
-          <b>{number(fixed.metrics.requested)}</b> shared arrivals requested
+          <b>{number(fixed.metrics.requested)}</b> arrivals per run so far
         </span>
       </div>
+      <details className="panel comparison-explainer">
+        <summary>How to read the comparison</summary>
+        <dl>
+          <div>
+            <dt>Queues now</dt>
+            <dd>
+              Vehicles currently queued on the modeled roads. Queues can change
+              sharply when a light turns green.
+            </dd>
+          </div>
+          <div>
+            <dt>Average stopped wait</dt>
+            <dd>
+              Total time spent below 1 m/s divided by vehicles that entered each
+              run. This average includes active and completed trips.
+            </dd>
+          </div>
+          <div>
+            <dt>Completed trips and waiting to enter</dt>
+            <dd>
+              Read these together. A shorter on-road queue can also happen when
+              more arrivals are still waiting outside the network.
+            </dd>
+          </div>
+          <div>
+            <dt>Fair comparison</dt>
+            <dd>
+              Both runs receive the same arrivals and start empty. Look for
+              sustained differences in the charts. Use Experiments for repeated
+              trials across seeds.
+            </dd>
+          </div>
+        </dl>
+      </details>
       <div className="live-outcomes" aria-label="Live impact">
         <Outcome
+          optimizedName={controller}
           label="Vehicles queued now"
           fixed={queued(fixed)}
           optimized={queued(optimized)}
         />
         <Outcome
+          optimizedName={controller}
           label="Mean stopped wait per entrant"
           fixed={meanWait(fixed)}
           optimized={meanWait(optimized)}
@@ -270,12 +316,14 @@ function ComparisonRun({
           suffix=" s"
         />
         <Outcome
+          optimizedName={controller}
           label="Trips completed"
           fixed={fixed.metrics.exited}
           optimized={optimized.metrics.exited}
           lower={false}
         />
         <Outcome
+          optimizedName={controller}
           label="Waiting to enter"
           fixed={fixed.metrics.pending}
           optimized={optimized.metrics.pending}
@@ -329,9 +377,9 @@ function ComparisonRun({
                 <tr>
                   <th scope="col">Approach</th>
                   <th scope="col">Fixed queue</th>
-                  <th scope="col">Optimized queue</th>
+                  <th scope="col">{controller} queue</th>
                   <th scope="col">Fixed stopped time</th>
-                  <th scope="col">Optimized stopped time</th>
+                  <th scope="col">{controller} stopped time</th>
                 </tr>
               </thead>
               <tbody>
@@ -379,7 +427,7 @@ export default function LiveComparison({
           </h2>
           <p>
             Both simulations start empty with the same seeded arrivals,
-            destinations, driver mix and incidents.
+            destinations, driver mix and incidents. Only signal timing changes.
           </p>
         </div>
         <label>
@@ -391,6 +439,12 @@ export default function LiveComparison({
             <option value="ADAPTIVE">Adaptive</option>
             <option value="MAX_PRESSURE">Max pressure</option>
           </select>
+          <small className="controller-note">
+            {mode === "ADAPTIVE"
+              ? "Responds to waiting traffic."
+              : "Balances inbound queues against downstream space."}{" "}
+            Changing controller starts a fresh comparison.
+          </small>
         </label>
         <button className="ghost" onClick={() => setRun(run + 1)}>
           Restart both
