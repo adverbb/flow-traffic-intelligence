@@ -161,8 +161,65 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
       ? "No difference"
       : Math.abs(extra) + (extra < 0 ? " fewer" : " more"),
   );
+  const roadTrends = page.getByRole("region", { name: "Selected road trends" });
+  await expect(
+    roadTrends.getByRole("heading", { name: /Road history/ }),
+  ).toBeVisible();
+  const roadQueue = roadTrends.getByRole("slider", {
+    name: "Vehicles queued history",
+  });
+  const roadWait = roadTrends.getByRole("slider", {
+    name: "Mean stopped wait per road entry history",
+  });
+  await expect(roadQueue).toHaveAttribute(
+    "aria-valuetext",
+    new RegExp(
+      "Fixed " + fixedQueue + " veh[.] Adaptive " + optimizedQueue + " veh",
+    ),
+  );
+  await roadQueue.press("Home");
+  await expect(roadQueue).toHaveAttribute(
+    "aria-valuetext",
+    "0.00 seconds. Fixed 0 veh. Adaptive 0 veh",
+  );
+  await expect(roadWait).toHaveAttribute(
+    "aria-valuetext",
+    "0.00 seconds. Fixed —. Adaptive —",
+  );
+  await roadQueue.press("End");
+  const waitReading = (snapshot: typeof paused.fixed) => {
+    const entries = snapshot.roads.find(
+      (road: { id: string }) => road.id === roadId,
+    ).entries;
+    return entries
+      ? Math.fround(
+          (snapshot.metrics.roadDelay[roadId!] ?? 0) / entries,
+        ).toLocaleString("en-US", {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        }) + " s"
+      : "—";
+  };
+  await expect(roadWait).toHaveAttribute(
+    "aria-valuetext",
+    new RegExp(
+      "Fixed " +
+        waitReading(paused.fixed) +
+        ".*Adaptive " +
+        waitReading(paused.optimized),
+    ),
+  );
+  await roadQueue.blur();
+  const latestRoad = await roadQueue.getAttribute("aria-valuetext");
+  await page.getByRole("button", { name: "Play both" }).click();
+  await expect(roadQueue).not.toHaveAttribute("aria-valuetext", latestRoad!);
+  await page.getByRole("button", { name: "Pause both" }).click();
+  await expect(
+    page.getByRole("region", { name: "Live comparison trends" }),
+  ).toBeVisible();
   await detail.getByRole("button", { name: "Clear road selection" }).click();
   await expect(detail).toHaveCount(0);
+  await expect(roadTrends).toHaveCount(0);
 
   const plots = page.locator(".live-trend-plot path");
   await expect(plots).toHaveCount(4);

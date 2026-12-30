@@ -22,9 +22,13 @@ function clock(seconds: number) {
 export default function LiveComparisonCharts({
   history,
   optimizedName,
+  road,
+  sampleInterval,
 }: {
   history: readonly ComparisonSample[];
   optimizedName: string;
+  road?: string;
+  sampleInterval?: number;
 }) {
   const [cursor, setCursor] = useState<number | null>(null);
   const latest = history.at(-1);
@@ -43,16 +47,23 @@ export default function LiveComparisonCharts({
   const names = ["Fixed", optimizedName] as const;
 
   return (
-    <section className="panel live-trends" aria-label="Live comparison trends">
+    <section
+      className="panel live-trends"
+      aria-label={road ? "Selected road trends" : "Live comparison trends"}
+    >
       <div className="panel-heading">
-        <h2>Queues and wait over time</h2>
+        <h2>{road ? "Road history · " + road : "Queues and wait over time"}</h2>
         <span>
           {cursor === null ? "Latest" : "Selected sample"} ·{" "}
           {number(active.time, 2)} s simulated
         </span>
       </div>
       <div className="live-trend-grid">
-        {metrics.map(({ key, label, unit, digits }) => {
+        {metrics.map(({ key, label: networkLabel, unit, digits }) => {
+          const label =
+            road && key === "wait"
+              ? "Mean stopped wait per road entry"
+              : networkLabel;
           const peak = history.reduce(
             (max, sample) =>
               Math.max(max, sample[key][0] ?? 0, sample[key][1] ?? 0),
@@ -179,6 +190,18 @@ export default function LiveComparisonCharts({
           );
         })}
       </div>
+      {road && (
+        <p className="panel-note">
+          Stopped wait is the time vehicles spent below 1 m/s on this directed
+          road, divided by entries onto it. The charts include samples from the
+          start of the run and update with new snapshots.
+          {sampleInterval !== undefined &&
+            sampleInterval > 1 &&
+            " History is grouped in " +
+              sampleInterval +
+              "-second intervals for this network."}
+        </p>
+      )}
     </section>
   );
 }

@@ -4,6 +4,12 @@ import type { Map as GLMap } from "maplibre-gl";
 import LiveComparisonCharts, {
   type ComparisonSample,
 } from "./LiveComparisonCharts";
+import {
+  COMPARISON_SECONDS,
+  readRoadComparison,
+  recordRoadComparison,
+  type RoadComparisonHistory,
+} from "./roadComparisonHistory";
 import TrafficMap, {
   queueDifferenceColors,
   type RoadQueueComparison,
@@ -30,7 +36,11 @@ const queued = (s: Snapshot) =>
 const meanWait = (s: Snapshot) =>
   s.metrics.entered ? s.metrics.meanDelay : null;
 
-type ComparisonView = { frame: Frame; history: ComparisonSample[] };
+type ComparisonView = {
+  frame: Frame;
+  history: ComparisonSample[];
+  roadHistory: RoadComparisonHistory;
+};
 
 function recordFrame(
   previous: ComparisonView | null,
@@ -38,7 +48,8 @@ function recordFrame(
 ): ComparisonView {
   const history = previous?.history ?? [];
   const last = history.at(-1);
-  if (last && frame.fixed.time <= last.time) return { frame, history };
+  if (previous && last && frame.fixed.time <= last.time)
+    return { ...previous, frame };
 
   const sample: ComparisonSample = {
     time: frame.fixed.time,
@@ -51,6 +62,11 @@ function recordFrame(
   return {
     frame,
     history: [...(sameSecond ? history.slice(0, -1) : history), sample],
+    roadHistory: recordRoadComparison(
+      previous?.roadHistory,
+      frame.fixed,
+      frame.optimized,
+    ),
   };
 }
 
@@ -308,7 +324,7 @@ function ComparisonRun({
 
   const { fixed, optimized, running, speed } = frame;
   const controller = controllerNames[mode];
-  const complete = fixed.time >= 1800;
+  const complete = fixed.time >= COMPARISON_SECONDS;
   const junction =
     selection?.kind === "junction"
       ? selection.id
@@ -540,6 +556,15 @@ function ComparisonRun({
           </div>
         )}
       </section>
+      {selectedRoad && (
+        <LiveComparisonCharts
+          key={selectedRoad.id}
+          history={readRoadComparison(view.roadHistory, selectedRoad.id)}
+          road={selectedRoad.from + " → " + selectedRoad.to}
+          optimizedName={controller}
+          sampleInterval={view.roadHistory.interval}
+        />
+      )}
       <div className="live-maps">
         {[
           { name: "Fixed signals", data: fixed },
