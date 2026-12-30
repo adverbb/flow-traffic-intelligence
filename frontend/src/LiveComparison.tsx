@@ -4,7 +4,10 @@ import type { Map as GLMap } from "maplibre-gl";
 import LiveComparisonCharts, {
   type ComparisonSample,
 } from "./LiveComparisonCharts";
-import TrafficMap from "./TrafficMap";
+import TrafficMap, {
+  queueDifferenceColors,
+  type RoadQueueComparison,
+} from "./TrafficMap";
 import type { Network, Selection, Snapshot } from "./types";
 import { api, number } from "./types";
 import "./live-comparison.css";
@@ -199,7 +202,14 @@ function ComparisonRun({
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showQueueDifference, setShowQueueDifference] = useState(true);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const inspectedRoadId = selection?.kind === "road" ? selection.id : null;
+  useEffect(() => {
+    if (inspectedRoadId)
+      detailRef.current?.scrollIntoView({ block: "nearest" });
+  }, [inspectedRoadId]);
   const revision = useRef(0);
   const maps = useRef(new Set<GLMap>());
   const linkMap = useCallback((map: GLMap) => {
@@ -311,6 +321,22 @@ function ComparisonRun({
   const optimizedRoads = new Map(
     optimized.roads.map((road) => [road.id, road]),
   );
+  const roadQueues: RoadQueueComparison = new Map(
+    fixed.roads.flatMap((road) => {
+      const other = optimizedRoads.get(road.id);
+      return other
+        ? [[road.id, { fixed: road.queue, optimized: other.queue }]]
+        : [];
+    }),
+  );
+  const selectedRoad =
+    selection?.kind === "road"
+      ? session.network.roads[selection.id]
+      : undefined;
+  const selectedQueue = selectedRoad && roadQueues.get(selectedRoad.id);
+  const delta = selectedQueue
+    ? selectedQueue.optimized - selectedQueue.fixed
+    : 0;
   const outcomes = [
     outcome("Vehicles queued now", queued(fixed), queued(optimized)),
     outcome(
@@ -432,6 +458,88 @@ function ComparisonRun({
         history={view.history}
         optimizedName={controllerNames[mode]}
       />
+      <section
+        className="panel queue-map-panel"
+        aria-label="Map queue comparison"
+      >
+        <div className="queue-map-toolbar">
+          <label>
+            <input
+              type="checkbox"
+              checked={showQueueDifference}
+              onChange={(event) => setShowQueueDifference(event.target.checked)}
+            />{" "}
+            Highlight queue differences
+          </label>
+          {showQueueDifference && (
+            <div className="queue-map-key" aria-label="Queue difference legend">
+              <span>
+                <i style={{ background: queueDifferenceColors.better }} /> Fewer
+                queued
+              </span>
+              <span>
+                <i style={{ background: queueDifferenceColors.worse }} /> More
+                queued
+              </span>
+              <span>
+                <i style={{ background: queueDifferenceColors.same }} /> No
+                change
+              </span>
+            </div>
+          )}
+        </div>
+        <p>
+          {showQueueDifference && (
+            <>
+              Colors compare {controller} with fixed timing right now. Thicker
+              lines show larger differences.{" "}
+            </>
+          )}
+          Click a road on either map to compare that direction.
+        </p>
+        {selectedRoad && selectedQueue && (
+          <div
+            ref={detailRef}
+            className="road-queue-detail"
+            role="region"
+            aria-label="Selected road queue difference"
+          >
+            <div>
+              <h3>
+                {selectedRoad.from} → {selectedRoad.to}
+              </h3>
+              <span
+                data-effect={
+                  delta === 0 ? "same" : delta < 0 ? "better" : "worse"
+                }
+              >
+                {delta === 0
+                  ? "No difference"
+                  : number(Math.abs(delta)) +
+                    (delta < 0 ? " fewer" : " more") +
+                    (Math.abs(delta) === 1
+                      ? " vehicle queued"
+                      : " vehicles queued") +
+                    " under " +
+                    controller}
+              </span>
+            </div>
+            <dl>
+              <div>
+                <dt>Fixed</dt>
+                <dd>{number(selectedQueue.fixed)} queued</dd>
+              </div>
+              <div>
+                <dt>{controller}</dt>
+                <dd>{number(selectedQueue.optimized)} queued</dd>
+              </div>
+            </dl>
+            <button className="ghost" onClick={() => setSelection(null)}>
+              Clear road selection
+            </button>
+          </div>
+        )}
+      </section>
       <div className="live-maps">
         {[
           { name: "Fixed signals", data: fixed },
@@ -457,6 +565,8 @@ function ComparisonRun({
               speed={speed}
               layers={layers}
               onMapReady={linkMap}
+              queueComparison={roadQueues}
+              showQueueDifference={showQueueDifference}
               onSelect={(value) =>
                 setSelection(value.kind === "vehicle" ? null : value)
               }
@@ -484,7 +594,17 @@ function ComparisonRun({
               <tbody>
                 {inbound.map((road) => (
                   <tr key={road.id}>
-                    <td>{session.network.roads[road.id]?.from}</td>
+                    <td>
+                      <button
+                        className="text-button"
+                        onClick={() =>
+                          setSelection({ kind: "road", id: road.id })
+                        }
+                        aria-pressed={selectedRoad?.id === road.id}
+                      >
+                        {session.network.roads[road.id]?.from}
+                      </button>
+                    </td>
                     <td>{road.queue} veh</td>
                     <td>{optimizedRoads.get(road.id)?.queue ?? "—"} veh</td>
                     <td>

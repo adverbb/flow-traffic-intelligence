@@ -43,6 +43,17 @@ const profiles = [
   ["AUTONOMOUS", "Independent AV"],
   ["COOPERATIVE", "Cooperative AV"],
 ] as const;
+export const queueDifferenceColors = {
+  better: "#4ed7ff",
+  worse: "#ffad63",
+  same: "#64778f",
+};
+
+export type RoadQueueComparison = ReadonlyMap<
+  string,
+  { fixed: number; optimized: number }
+>;
+
 const roadColors = {
   empty: "#465d6d",
   free: "#4aaf9f",
@@ -387,6 +398,8 @@ export default function TrafficMap({
   onSelect,
   selected,
   onMapReady,
+  queueComparison,
+  showQueueDifference = false,
 }: {
   network: Network;
   snapshot: Snapshot;
@@ -396,11 +409,15 @@ export default function TrafficMap({
   onSelect: (s: Selection) => void;
   selected: Selection | null;
   onMapReady?: (map: GLMap) => () => void;
+  queueComparison?: RoadQueueComparison;
+  showQueueDifference?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<GLMap | null>(null);
   const select = useRef(onSelect);
   select.current = onSelect;
+  const compareRoads = useRef(false);
+  compareRoads.current = queueComparison !== undefined;
   const boundsRef = useRef<maplibregl.LngLatBounds | null>(null);
   const frameRef = useRef<maplibregl.LngLatBounds | null>(null);
   const approaches = useRef(new Map<string, HTMLElement>());
@@ -500,7 +517,12 @@ export default function TrafficMap({
               source: "roads",
               layout: { "line-cap": "butt", "line-join": "round" },
               paint: {
-                "line-color": "#64778f",
+                "line-color": [
+                  "case",
+                  ["get", "comparisonSelected"],
+                  "#f8e7a5",
+                  "#64778f",
+                ],
                 "line-width": [
                   "interpolate",
                   ["exponential", 2],
@@ -550,7 +572,12 @@ export default function TrafficMap({
               layout: { "line-cap": "butt", "line-join": "round" },
               paint: {
                 "line-color": ["get", "color"],
-                "line-width": ["case", ["get", "selected"], 5, 2.6],
+                "line-width": [
+                  "case",
+                  ["get", "selected"],
+                  6,
+                  ["get", "curbWidth"],
+                ],
                 // Place traffic color along the outside curb so arrows and lane dividers stay visible.
                 "line-offset": [
                   "interpolate",
@@ -931,8 +958,17 @@ export default function TrafficMap({
         "roads",
         "road-surface",
       ];
-      const findEntity = (at: maplibregl.PointLike) =>
-        m.queryRenderedFeatures(at, { layers: interactiveLayers })[0];
+      const findEntity = (at: maplibregl.PointLike) => {
+        const hits = m.queryRenderedFeatures(at, { layers: interactiveLayers });
+        if (!compareRoads.current) return hits[0];
+        // A stopped car can cover the lane. In comparison mode, inspect its road.
+        return (
+          hits.find((hit) =>
+            ["roads", "road-surface"].includes(hit.layer.id),
+          ) ??
+          hits.find((hit) => ["junctions", "signals"].includes(hit.layer.id))
+        );
+      };
       m.on("click", (event) => {
         const item = findEntity(event.point);
         if (!item) return;
@@ -1298,6 +1334,16 @@ export default function TrafficMap({
           v.closed ? roadColors.closed : signal ? lights[state] : "#b2c7dd",
         );
       }
+      const pair = queueComparison?.get(v.id);
+      const difference = pair ? pair.optimized - pair.fixed : 0;
+      const highlight = showQueueDifference && pair;
+      const comparisonColor =
+        difference < 0
+          ? queueDifferenceColors.better
+          : difference > 0
+            ? queueDifferenceColors.worse
+            : queueDifferenceColors.same;
+      const isSelected = selected?.kind === "road" && selected.id === v.id;
       const ratio =
         overlay === "speed"
           ? Math.max(0, 1 - v.speed / road.speed)
@@ -1327,20 +1373,36 @@ export default function TrafficMap({
         {
           id: v.id,
           width17: road.lanes * laneWidth * pixelsAt17(network),
-          tooltip:
-            v.id +
-            " · " +
-            road.lanes +
-            " lane" +
-            (road.lanes === 1 ? "" : "s") +
-            " · " +
-            v.queue +
-            " queued · " +
-            Math.round(v.speed * 3.6) +
-            " km/h",
-          color: roadColors[condition],
-          focused: roadHighlight === null || roadHighlight === condition,
-          selected: selected?.kind === "road" && selected.id === v.id,
+          curbWidth: highlight
+            ? Math.min(5.5, 2 + Math.abs(difference) * 0.4)
+            : 2.6,
+          comparisonSelected: Boolean(queueComparison) && isSelected,
+          tooltip: pair
+            ? v.id +
+              " · Fixed " +
+              pair.fixed +
+              " queued · Optimized " +
+              pair.optimized +
+              " queued · " +
+              (difference === 0
+                ? "No change"
+                : Math.abs(difference) + (difference < 0 ? " fewer" : " more"))
+            : v.id +
+              " · " +
+              road.lanes +
+              " lane" +
+              (road.lanes === 1 ? "" : "s") +
+              " · " +
+              v.queue +
+              " queued · " +
+              Math.round(v.speed * 3.6) +
+              " km/h",
+          color: highlight ? comparisonColor : roadColors[condition],
+          focused:
+            Boolean(highlight) ||
+            roadHighlight === null ||
+            roadHighlight === condition,
+          selected: isSelected,
         },
       );
     });
@@ -1582,6 +1644,8 @@ export default function TrafficMap({
     selected,
     overlay,
     roadHighlight,
+    queueComparison,
+    showQueueDifference,
   ]);
 
   useEffect(() => {
@@ -1809,22 +1873,26 @@ export default function TrafficMap({
             <ChevronDown size={12} /> {legendOpen ? "Hide key" : "Show map key"}
           </button>
           <div className="legend-head-actions">
-            <label>
-              Road overlay{" "}
-              <select
-                aria-label="Road overlay"
-                className="map-overlay-select"
-                value={overlay}
-                onChange={(e) => {
-                  setOverlay(e.target.value as typeof overlay);
-                  setRoadHighlight(null);
-                }}
-              >
-                <option value="occupancy">Occupancy</option>
-                <option value="speed">Speed reduction</option>
-                <option value="queue">Queue density</option>
-              </select>
-            </label>
+            {showQueueDifference ? (
+              <span>Queue difference</span>
+            ) : (
+              <label>
+                Road overlay{" "}
+                <select
+                  aria-label="Road overlay"
+                  className="map-overlay-select"
+                  value={overlay}
+                  onChange={(e) => {
+                    setOverlay(e.target.value as typeof overlay);
+                    setRoadHighlight(null);
+                  }}
+                >
+                  <option value="occupancy">Occupancy</option>
+                  <option value="speed">Speed reduction</option>
+                  <option value="queue">Queue density</option>
+                </select>
+              </label>
+            )}
             {(hiddenDrivers.length > 0 || roadHighlight) && (
               <button
                 className="text-button"
@@ -1870,36 +1938,55 @@ export default function TrafficMap({
               <LegendItem label="Selected" color="#f8e7a5" kind="ring" />
             </div>
             <div className="legend-group">
-              <strong>ROAD FLOW</strong>
-              {(
-                [
-                  ["empty", "Empty"],
-                  ["free", "Free"],
-                  ["moderate", "Moderate"],
-                  ["congested", "Congested"],
-                  ["gridlock", "Near gridlock"],
-                  ["closed", "Closed"],
-                ] as const
-              ).map(([key, label]) => (
-                <LegendItem
-                  key={key}
-                  label={label}
-                  color={roadColors[key]}
-                  active={!roadHighlight || roadHighlight === key}
-                  onClick={() =>
-                    setRoadHighlight(roadHighlight === key ? null : key)
-                  }
-                  title={
-                    key === "gridlock"
-                      ? "Occupancy above 85% and mean speed below 1 m/s"
-                      : overlay === "occupancy"
-                        ? "Occupancy thresholds: free ≤22%, moderate 22–42%, heavy >42%"
-                        : overlay === "speed"
-                          ? "Speed reduction: free ≤25%, moderate 25–55%, heavy >55%"
-                          : "Queue / capacity: free ≤10%, moderate 10–30%, heavy >30%"
-                  }
-                />
-              ))}
+              <strong>
+                {showQueueDifference ? "QUEUE CHANGE" : "ROAD FLOW"}
+              </strong>
+              {showQueueDifference ? (
+                <>
+                  <LegendItem
+                    label="Fewer queued"
+                    color={queueDifferenceColors.better}
+                  />
+                  <LegendItem
+                    label="More queued"
+                    color={queueDifferenceColors.worse}
+                  />
+                  <LegendItem
+                    label="No change"
+                    color={queueDifferenceColors.same}
+                  />
+                </>
+              ) : (
+                (
+                  [
+                    ["empty", "Empty"],
+                    ["free", "Free"],
+                    ["moderate", "Moderate"],
+                    ["congested", "Congested"],
+                    ["gridlock", "Near gridlock"],
+                    ["closed", "Closed"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <LegendItem
+                    key={key}
+                    label={label}
+                    color={roadColors[key]}
+                    active={!roadHighlight || roadHighlight === key}
+                    onClick={() =>
+                      setRoadHighlight(roadHighlight === key ? null : key)
+                    }
+                    title={
+                      key === "gridlock"
+                        ? "Occupancy above 85% and mean speed below 1 m/s"
+                        : overlay === "occupancy"
+                          ? "Occupancy thresholds: free ≤22%, moderate 22–42%, heavy >42%"
+                          : overlay === "speed"
+                            ? "Speed reduction: free ≤25%, moderate 25–55%, heavy >55%"
+                            : "Queue / capacity: free ≤10%, moderate 10–30%, heavy >30%"
+                    }
+                  />
+                ))
+              )}
               <LegendItem label="Lane divider" color="#a1b3bc" kind="dash" />
               <LegendItem label="Direction" color="#a1b3bc" kind="arrow" />
             </div>

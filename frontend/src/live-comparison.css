@@ -299,3 +299,66 @@
   color: var(--muted);
   line-height: 1.5;
 }
+
+.queue-map-panel {
+  padding: 12px 15px;
+}
+.queue-map-toolbar,
+.queue-map-key,
+.queue-map-key span,
+.road-queue-detail,
+.road-queue-detail dl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.queue-map-toolbar {
+  justify-content: space-between;
+}
+.queue-map-toolbar label {
+  font-weight: 650;
+}
+.queue-map-toolbar input {
+  accent-color: var(--accent);
+}
+.queue-map-key,
+.queue-map-panel p,
+.road-queue-detail dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.queue-map-key span {
+  gap: 5px;
+}
+.queue-map-key i {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+}
+.queue-map-panel p {
+  margin: 6px 0 0;
+}
+.road-queue-detail {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.road-queue-detail h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+.road-queue-detail dl,
+.road-queue-detail dd {
+  margin: 0;
+}
+.road-queue-detail dd {
+  font-weight: 650;
+}
+.road-queue-detail [data-effect="better"] {
+  color: #4ed7ff;
+}
+.road-queue-detail [data-effect="worse"] {
+  color: #ffad63;
+}

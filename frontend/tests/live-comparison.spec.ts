@@ -109,6 +109,61 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
   await expect(
     page.getByRole("heading", { name: /Approach comparison/ }),
   ).toBeVisible();
+  const highlight = page.getByLabel("Highlight queue differences");
+  const legends = page.locator(".live-map").getByLabel("Map legend");
+  await expect(highlight).toBeChecked();
+  await expect(legends.getByText("QUEUE CHANGE", { exact: true })).toHaveCount(
+    2,
+  );
+  await highlight.uncheck();
+  await expect(legends.getByLabel("Road overlay")).toHaveCount(2);
+  await highlight.check();
+
+  const firstMap = page.locator(".live-map").first();
+  const canvas = firstMap.locator(".maplibregl-canvas");
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  const popup = firstMap.locator(".maplibregl-popup-content");
+  let roadId: string | undefined;
+  for (const [x, y] of [
+    [0.25, 0.5],
+    [0.25, 0.55],
+    [0.25, 0.45],
+    [0.75, 0.5],
+    [0.75, 0.55],
+    [0.75, 0.45],
+  ]) {
+    await page.mouse.move(box.x + box.width * x, box.y + box.height * y);
+    const hint = await popup.allTextContents();
+    const road = hint[0]?.match(/^(.+?) · Fixed \d+ queued · Optimized/);
+    if (!road) continue;
+    roadId = road[1];
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+    break;
+  }
+  expect(roadId).toBeDefined();
+  const detail = page.getByRole("region", {
+    name: "Selected road queue difference",
+  });
+  const fixedQueue = paused.fixed.roads.find(
+    (road: { id: string }) => road.id === roadId,
+  ).queue;
+  const optimizedQueue = paused.optimized.roads.find(
+    (road: { id: string }) => road.id === roadId,
+  ).queue;
+  await expect(detail.locator("dd")).toHaveText([
+    fixedQueue + " queued",
+    optimizedQueue + " queued",
+  ]);
+  const extra = optimizedQueue - fixedQueue;
+  await expect(detail).toContainText(
+    extra === 0
+      ? "No difference"
+      : Math.abs(extra) + (extra < 0 ? " fewer" : " more"),
+  );
+  await detail.getByRole("button", { name: "Clear road selection" }).click();
+  await expect(detail).toHaveCount(0);
+
   const plots = page.locator(".live-trend-plot path");
   await expect(plots).toHaveCount(4);
   for (const line of await plots.all())
