@@ -1,4 +1,4 @@
-import type { Snapshot } from "./types";
+import type { RoadView, Snapshot } from "./types";
 import type { ComparisonSample } from "./LiveComparisonCharts";
 
 export const COMPARISON_SECONDS = 1800;
@@ -10,6 +10,15 @@ export type RoadComparisonHistory = {
   interval: number;
   samples: { time: number; values: Float32Array }[];
 };
+
+export function stoppedWaitPerEntry(
+  snapshot: Snapshot,
+  road: RoadView,
+): number | null {
+  return road.entries > 0
+    ? (snapshot.metrics.roadDelay[road.id] ?? 0) / road.entries
+    : null;
+}
 
 export function recordRoadComparison(
   previous: RoadComparisonHistory | undefined,
@@ -37,9 +46,7 @@ export function recordRoadComparison(
       if (position === undefined) continue;
       const offset = position * VALUES_PER_ROAD + controller * 2;
       values[offset] = road.queue;
-      if (road.entries > 0)
-        values[offset + 1] =
-          (snapshot.metrics.roadDelay[road.id] ?? 0) / road.entries;
+      values[offset + 1] = stoppedWaitPerEntry(snapshot, road) ?? NaN;
     }
   });
 

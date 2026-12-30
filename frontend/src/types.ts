@@ -123,6 +123,7 @@ export interface RoadView {
   congestedSeconds: number;
   brakingEvents: number;
   maxQueue: number;
+  meanQueue?: number | null;
   routingWeight?: number | null;
 }
 export interface Junction {

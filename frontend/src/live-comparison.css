@@ -362,3 +362,46 @@
 .road-queue-detail [data-effect="worse"] {
   color: #ffad63;
 }
+
+.road-rankings .panel-heading label {
+  color: var(--muted);
+}
+.ranking-group h3 {
+  margin: 14px 15px 6px;
+  font-size: 13px;
+}
+.ranking-group h3 small,
+.ranking-method {
+  color: var(--muted);
+}
+.ranking-group th[scope="row"] {
+  background: transparent;
+}
+.ranking-group .text-button {
+  white-space: normal;
+}
+.ranking-group tr:hover {
+  cursor: default;
+}
+.ranking-values small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.ranking-values [data-effect="better"] {
+  color: var(--accent);
+}
+.ranking-values [data-effect="worse"] {
+  color: #ff9b9d;
+}
+.ranking-expand,
+.ranking-method {
+  margin: 12px 15px;
+}
+.ranking-method summary {
+  cursor: pointer;
+}
+.ranking-method p {
+  margin-bottom: 0;
+  line-height: 1.5;
+}

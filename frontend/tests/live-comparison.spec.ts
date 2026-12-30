@@ -36,7 +36,7 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
       response.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Compare signals" }).click();
-  const { frame } = await (await started).json();
+  const { frame, network: loadNetwork } = await (await started).json();
   const path = "/api/live-comparisons/" + frame.id;
   expect(frame.running).toBe(false);
   expect(frame.fixed.tick).toBe(0);
@@ -220,6 +220,66 @@ test("signal comparison is opt-in and plays matched traffic in lockstep", async 
   await detail.getByRole("button", { name: "Clear road selection" }).click();
   await expect(detail).toHaveCount(0);
   await expect(roadTrends).toHaveCount(0);
+
+  await expect(page.getByRole("button", { name: "Play both" })).toBeVisible();
+  const rankedFrame = await (await request.get(path)).json();
+  const rankings = page.getByRole("region", { name: "Road rankings" });
+  const rankBy = rankings.getByLabel("Rank roads by");
+  type RankRoad = { id: string; meanQueue: number | null; entries: number };
+  const predicted = (metric: "queue" | "wait") =>
+    (rankedFrame.fixed.roads as RankRoad[]).flatMap((road) => {
+      const other = (rankedFrame.optimized.roads as RankRoad[]).find(
+        (candidate) => candidate.id === road.id,
+      )!;
+      const a =
+        metric === "queue"
+          ? road.meanQueue
+          : road.entries
+            ? (rankedFrame.fixed.metrics.roadDelay[road.id] ?? 0) / road.entries
+            : null;
+      const b =
+        metric === "queue"
+          ? other.meanQueue
+          : other.entries
+            ? (rankedFrame.optimized.metrics.roadDelay[road.id] ?? 0) /
+              other.entries
+            : null;
+      if (a == null || b == null) return [];
+      const change = Number((b - a).toFixed(2));
+      const segment = loadNetwork.roads[road.id];
+      return change
+        ? [{ name: segment.from + " → " + segment.to, change }]
+        : [];
+    });
+  for (const metric of ["queue", "wait"] as const) {
+    await rankBy.selectOption(metric);
+    const rows = predicted(metric);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const group of [
+      { name: "Most improved roads", direction: -1 },
+      { name: "Got worse roads", direction: 1 },
+    ]) {
+      const expected = rows
+        .filter((row) => Math.sign(row.change) === group.direction)
+        .sort(
+          (a, b) =>
+            group.direction * (b.change - a.change) ||
+            a.name.localeCompare(b.name),
+        )
+        .slice(0, 5);
+      const buttons = rankings
+        .getByRole("table", { name: group.name })
+        .getByRole("button");
+      await expect(buttons).toHaveText(expected.map((row) => row.name));
+    }
+  }
+  const rankedRoad = rankings.getByRole("table").getByRole("button").first();
+  const rankedName = await rankedRoad.innerText();
+  await rankedRoad.click();
+  await expect(
+    roadTrends.getByRole("heading", { name: "Road history · " + rankedName }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "Clear road selection" }).click();
 
   const plots = page.locator(".live-trend-plot path");
   await expect(plots).toHaveCount(4);

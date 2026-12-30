@@ -170,6 +170,7 @@ public final class Simulation {
       double congestedSeconds,
       long brakingEvents,
       int maxQueue,
+      Double meanQueue,
       Double routingWeight) {}
 
   public record SignalView(
@@ -349,7 +350,7 @@ public final class Simulation {
 
   private static final class RoadStats {
     long entries, exits, brakingEvents;
-    double congestedSeconds;
+    double congestedSeconds, queueSeconds;
     int maxQueue;
   }
 
@@ -1288,6 +1289,7 @@ public final class Simulation {
       var stats = roadStats.get(road.id());
       int waiting = queue(road.id());
       networkQueue += waiting;
+      stats.queueSeconds += waiting * DT;
       stats.maxQueue = Math.max(stats.maxQueue, waiting);
     }
     queueSeconds += networkQueue * DT;
@@ -1438,6 +1440,7 @@ public final class Simulation {
               stats.congestedSeconds,
               stats.brakingEvents,
               stats.maxQueue,
+              tick == 0 ? null : stats.queueSeconds / time(),
               closed(r.id()) ? null : Double.valueOf(weight(r, dynamic()))));
     }
     for (var crossing : crossings) {

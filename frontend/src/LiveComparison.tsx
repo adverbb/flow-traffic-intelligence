@@ -10,6 +10,7 @@ import {
   recordRoadComparison,
   type RoadComparisonHistory,
 } from "./roadComparisonHistory";
+import RoadRankings from "./RoadRankings";
 import TrafficMap, {
   queueDifferenceColors,
   type RoadQueueComparison,
@@ -511,7 +512,8 @@ function ComparisonRun({
               lines show larger differences.{" "}
             </>
           )}
-          Click a road on either map to compare that direction.
+          Click a road on either map to compare that direction, or see the{" "}
+          <a href="#live-road-rankings">road rankings for the run so far</a>.
         </p>
         {selectedRoad && selectedQueue && (
           <div
@@ -600,6 +602,18 @@ function ComparisonRun({
           </section>
         ))}
       </div>
+      <RoadRankings
+        fixed={fixed}
+        optimized={optimized}
+        network={session.network}
+        controller={controller}
+        selectedId={selectedRoad?.id}
+        onSelect={(id) => {
+          if (id === selectedRoad?.id)
+            detailRef.current?.scrollIntoView({ block: "start" });
+          else setSelection({ kind: "road", id });
+        }}
+      />
       {inbound.length > 0 && (
         <section className="panel live-approaches" id="live-approach-detail">
           <div className="panel-heading">

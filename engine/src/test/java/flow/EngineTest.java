@@ -6,6 +6,23 @@ import org.junit.jupiter.api.Test;
 
 class EngineTest {
   @Test
+  void roadMeanQueuesIncludeEveryTickAndStartUndefined() {
+    var engine = new Simulation(Network.grid(3), Simulation.Config.defaults());
+    var expected = new java.util.HashMap<String, Integer>();
+    assertTrue(engine.snapshot().roads().stream().allMatch(road -> road.meanQueue() == null));
+    int ticks = 180;
+    for (int tick = 0; tick < ticks; tick++) {
+      engine.step();
+      for (var road : engine.snapshot().roads())
+        expected.merge(road.id(), road.queue(), Integer::sum);
+    }
+    assertTrue(expected.values().stream().anyMatch(sum -> sum > 0));
+    for (var road : engine.snapshot().roads()) {
+      assertEquals((double) expected.get(road.id()) / ticks, road.meanQueue(), 1e-9);
+    }
+  }
+
+  @Test
   void throughGuidesRespectDedicatedLeftPockets() {
     var graph = HistoricalIntersection.mcBeanValencia(true);
     int checked = 0;
