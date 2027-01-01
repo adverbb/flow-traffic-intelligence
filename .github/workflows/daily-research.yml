@@ -1,0 +1,72 @@
+name: Daily corridor research
+
+on:
+  schedule:
+    - cron: "37 13 * * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Commit a qualifying result to main
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/daily-research.yml"
+      - "scripts/daily*.mjs"
+      - "examples/CorridorTrials.java"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-corridor-research
+  cancel-in-progress: false
+
+jobs:
+  study:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify simulation and publication rules
+        run: |
+          mvn -B -pl engine test
+          node --test scripts/daily.test.mjs
+      - name: Run 70 matched simulations
+        run: |
+          node scripts/daily.mjs
+          cat engine/target/daily/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lyons-trials
+          path: engine/target/daily/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish material changes only
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -d results/corridor/latest ]]; then exit 0; fi
+          git add -- results/corridor/latest
+          if git diff --cached --quiet; then exit 0; fi
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update Lyons Avenue findings after a material change"
+          gh auth setup-git
+          git push origin HEAD:main

@@ -1,10 +1,27 @@
-# FLOW — Intelligent traffic coordination and optimization
+# FLOW · Traffic simulation and signal optimization
 
-An interactive transportation optimization laboratory that uses a deterministic microscopic simulator to test algorithms, isolate their effects and compare measured outcomes. The Java engine advances individual vehicles on a directed road network and produces the same measurements used by the React interface. It runs without a database or browser.
+[![FLOW CI](https://github.com/adverbb/flow-traffic-intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/adverbb/flow-traffic-intelligence/actions/workflows/ci.yml) [![Daily corridor research](https://github.com/adverbb/flow-traffic-intelligence/actions/workflows/daily-research.yml/badge.svg)](https://github.com/adverbb/flow-traffic-intelligence/actions/workflows/daily-research.yml)
 
-**Research question:** How much congestion can intelligent routing, signals, and vehicle cooperation eliminate before roads need to expand?
+**How much congestion can we reduce on the roads we already have?** FLOW simulates individual vehicles, then replays the same trips under different signal controllers or driver mixes. A standalone Java 21 engine powers both the interactive maps and reproducible experiments.
 
-**Try the [Lyons Avenue corridor](docs/LYONS.md).** Watch the same cars travel between Wiley Canyon, Orchard Village and Newhall Avenue. Test one change at a time. Can different lights reduce the wait? Can self-driving cars help more trips finish? The linked study includes 70 reproducible simulations, including cases where responsive signals performed worse.
+[Explore 420 simulation runs](results/corridor/) · [See how the engine works](docs/ARCHITECTURE.md) · [Browse daily experiments](https://github.com/adverbb/flow-traffic-intelligence/actions/workflows/daily-research.yml)
+
+![Synchronized human and self-driving simulations across three lights on Lyons Avenue](docs/screenshots/lyons-corridor.png)
+
+## One corridor, two questions
+
+In **Scenarios → Santa Clarita → Lyons Avenue corridor**, select a morning or evening peak. Choose **Compare signals** to change the lights or **Compare self-driving cars** to change the drivers. Press **Play both**. Select any of the three intersections to zoom both maps, then click a road to inspect its queue and wait history.
+
+| Test at modeled morning demand | Trips completed in 10 minutes | Mean stopped wait | Still waiting to enter |
+|---|---:|---:|---:|
+| Fixed lights, human drivers | 286.0 | 156.8 s | 116.7 |
+| Adaptive lights, human drivers | 283.2 | 155.3 s | 97.3 |
+| Fixed lights, 50% self-driving | 304.5 | 146.8 s | 98.8 |
+
+These averages come from ten matched seeds per row. Adaptive lights admitted more traffic but finished slightly fewer trips. The modeled self-driving mix improved both measures. [Review assumptions and raw data](results/corridor/) before generalizing. The [earlier five-seed study](docs/LYONS.md) provides a separate comparison.
+
+<details>
+<summary>Earlier synthetic grid experiment</summary>
 
 In the original bundled-strategy experiment on the included 4 × 4 synthetic grid, three 600-second trials per strategy at 1.5 vehicles/s produced the following results. Each trial generated 900 requests. These are model observations, with different autonomous adoption between baseline and intervention scenarios.
 
@@ -17,6 +34,8 @@ In the original bundled-strategy experiment on the included 4 × 4 synthetic gri
 | Pressure-inspired combined control | 89.78 | 3.98 | 740.33 | 33.48 |
 
 See [technical report](docs/TECHNICAL_REPORT.md) for the protocol, limitations and raw results.
+
+</details>
 
 ## Application preview
 
