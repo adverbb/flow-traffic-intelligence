@@ -32,6 +32,8 @@ jobs:
       - name: Check research data and publication rules
         run: |
           node --test scripts/daily.test.mjs
+          node scripts/research.mjs
+          git diff --exit-code -- frontend/public/research.json
           node scripts/daily.mjs reference | diff -u results/corridor/REFERENCE.md -
       - run: mvn -B install
       - run: mvn -B -f server/pom.xml dependency:list -DincludeScope=runtime -DoutputFile=target/runtime-dependencies.txt

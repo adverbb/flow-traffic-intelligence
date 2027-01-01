@@ -43,6 +43,14 @@ See [technical report](docs/TECHNICAL_REPORT.md) for the protocol, limitations a
 
 [Phone layout](docs/screenshots/operations-mobile.png) · [Original layout gallery](docs/screenshots/junction-catalog.png) · [Scenario library](docs/screenshots/scenario-library.png) · [Optimization](docs/screenshots/optimization.png) · [Experiments](docs/screenshots/experiments.png) · [A/B analysis](docs/screenshots/analytics.png) · [Shockwaves](docs/screenshots/shockwaves.png)
 
+### Explore the research
+
+Open **Research → Lyons Avenue**. Choose the peak period and traffic demand, then pick a question. Click a bar to compare it with the first row. The graphs show trips and waiting side by side. Change the second graph to inspect queues, pending vehicles or travel times. Expand the tables for setup averages and individual matched seeds. The full driver-by-controller matrix is available at 100% demand.
+
+**Earlier studies** covers 15 archived studies. **My experiments** lists runs saved on this server and opens their detailed graphs in Analytics.
+
+The tab reads a bundled snapshot and checks the [public feed](frontend/public/research.json) every five minutes while visible, on returning to the tab and after reconnection. Only [qualifying updates](results/corridor/README.md) replace a profile's latest batch. The original reference stays selectable. Daily reports remain available in GitHub Actions. The browser retains the last valid download locally. No local simulation data is sent to GitHub. Regenerate the feed with Node.js 24 using `node scripts/research.mjs` from the repository root after changing published datasets.
+
 ### Compare signal controllers live
 
 In **Operations**, select **Compare signals** on a signalized network, choose **Adaptive** or **Max pressure**, then select **Play both**. Two fresh simulations share the applied geometry, incidents, demand, seed and driver settings. The maps move together when you pan or zoom. Compare live queues, stopped seconds per entrant and completed trips at the same simulation time. **Turn comparison off** returns to the original Operations view.

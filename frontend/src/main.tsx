@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Gauge,
+  BookOpen,
   Maximize2,
   Minimize2,
   Car,
@@ -63,6 +64,7 @@ import type {
 import "@fontsource-variable/inter";
 import "./styles.css";
 import "./workspace.css";
+import Research from "./Research";
 import LiveComparison from "./LiveComparison";
 import NetworkPulse, { Sparkline } from "./NetworkPulse";
 
@@ -72,6 +74,7 @@ type Page =
   | "Optimization"
   | "Experiments"
   | "Analytics"
+  | "Research"
   | "Diagnostics";
 const nav = [
   { name: "Operations", icon: MapIcon },
@@ -79,6 +82,7 @@ const nav = [
   { name: "Optimization", icon: Zap },
   { name: "Experiments", icon: FlaskConical },
   { name: "Analytics", icon: BarChart3 },
+  { name: "Research", icon: BookOpen },
   { name: "Diagnostics", icon: Activity },
 ] as const;
 const initial: Config = {
@@ -427,9 +431,20 @@ function App() {
     return () => clearInterval(id);
   }, [job?.id, job?.status]);
   useEffect(() => {
-    api<Job[]>("/experiments")
-      .then(setJobs)
-      .catch(() => {});
+    let active = true;
+    const refreshJobs = () =>
+      api<Job[]>("/experiments")
+        .then((value) => {
+          if (active) setJobs(value);
+        })
+        .catch(() => {});
+    void refreshJobs();
+    const timer =
+      page === "Research" ? setInterval(refreshJobs, 30000) : undefined;
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [page]);
   async function action(path: string, body?: unknown, method?: string) {
     setError("");
@@ -888,26 +903,28 @@ function App() {
         </div>
       </aside>
       <main>
-        {page !== "Operations" && page !== "Scenarios" && (
-          <header className="topbar">
-            <div className="breadcrumb">
-              Workspace <ChevronRight size={14} /> <b>{page}</b>
-            </div>
-            <div className="top-actions">
-              <span className="tag">
-                <Database size={13} />{" "}
-                {historicalProfile
-                  ? "HISTORICAL DEMAND · SIMULATED"
-                  : state?.network.demandMovements?.length
-                    ? "WEIGHTED DEMAND · SIMULATED"
-                    : "SIMULATED DATA"}
-              </span>
-              <button className="ghost" onClick={() => setPage("Scenarios")}>
-                <Plus size={16} /> New scenario
-              </button>
-            </div>
-          </header>
-        )}
+        {page !== "Operations" &&
+          page !== "Scenarios" &&
+          page !== "Research" && (
+            <header className="topbar">
+              <div className="breadcrumb">
+                Workspace <ChevronRight size={14} /> <b>{page}</b>
+              </div>
+              <div className="top-actions">
+                <span className="tag">
+                  <Database size={13} />{" "}
+                  {historicalProfile
+                    ? "HISTORICAL DEMAND · SIMULATED"
+                    : state?.network.demandMovements?.length
+                      ? "WEIGHTED DEMAND · SIMULATED"
+                      : "SIMULATED DATA"}
+                </span>
+                <button className="ghost" onClick={() => setPage("Scenarios")}>
+                  <Plus size={16} /> New scenario
+                </button>
+              </div>
+            </header>
+          )}
         <div className="body">
           <div className="page-heading">
             <div>
@@ -925,7 +942,9 @@ function App() {
                         ? "Scenario laboratory"
                         : page === "Analytics"
                           ? "Performance analysis"
-                          : "System diagnostics"}
+                          : page === "Research"
+                            ? "Research"
+                            : "System diagnostics"}
               </h1>
               {page === "Operations" ? (
                 <div className="source-title">
@@ -941,7 +960,9 @@ function App() {
                         ? "Configure reproducible tests across traffic management strategies."
                         : page === "Analytics"
                           ? "Compare measured outcomes and inspect congestion dynamics."
-                          : "Inspect engine processing, transport connection, and resource usage."}
+                          : page === "Research"
+                            ? "Explore how signals, self-driving cars and demand affect the same roads."
+                            : "Inspect engine processing, transport connection, and resource usage."}
                 </p>
               )}
             </div>
@@ -2839,6 +2860,16 @@ function App() {
                 </Panel>
               )}
             </div>
+          )}
+          {page === "Research" && (
+            <Research
+              jobs={jobs}
+              onJob={(j) => {
+                setJob(j);
+                setPage("Analytics");
+              }}
+              onNew={() => setPage("Experiments")}
+            />
           )}
           {page === "Diagnostics" && (
             <>

@@ -1,3 +1,4 @@
+import { generate, profile as publishedProfile } from "./research.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -76,6 +77,15 @@ test("unchanged observations skip, a material shift writes one snapshot and repl
   assert(existsSync(join(out, "report.md")));
   evaluate(root, out, day, batch(100), "test");
   assert.equal(readFileSync(join(root, "latest", file), "utf8"), batch(100));
+  const update = publishedProfile(join(root, "latest"), scenario, true);
+  assert.equal(update.date, day);
+  assert.equal(update.firstSeed, seed);
+  const actual = parse(batch(100), scenario, seed)[0].get("ADAPTIVE-0");
+  assert.equal(
+    update.rows.find((r) => r.mode === "ADAPTIVE" && r.share === 0)
+      .trials[0][1],
+    actual.wait,
+  );
   assert.match(
     evaluate(root, out, day, batch(100), "test"),
     /No material shift/,
@@ -105,3 +115,27 @@ for (const profile of scenarios) {
     },
   );
 }
+
+test("public research feed includes every matched observation and archived trial", () => {
+  const { reference: profiles, archive } = JSON.parse(generate());
+  let count = 0;
+  for (const scenario of scenarios) {
+    const blocks = parse(reference(scenario), scenario, 1000);
+    for (const row of profiles[scenario].rows) {
+      const key = row.mode + "-" + row.share;
+      assert.deepEqual(
+        row.trials,
+        blocks.map((block) => {
+          const r = block.get(key);
+          return [r.finished, r.wait, r.queue, r.pending, r.travel, r.p95];
+        }),
+      );
+      count += row.trials.length;
+    }
+  }
+  assert.equal(count, 580);
+  assert.equal(
+    archive.flatMap((s) => s.rows).reduce((n, row) => n + row.count, 0),
+    220,
+  );
+});
