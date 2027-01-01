@@ -97,7 +97,7 @@ public final class JunctionGeometry {
           var turn = turn(in.id(), out.id());
           if (turn == Network.Turn.UTURN) continue;
           for (int lane = 0; lane < in.lanes(); lane++)
-            if (in.laneTurns().get(lane) == Network.Turn.ANY || in.laneTurns().get(lane) == turn)
+            if (in.laneTurns().get(lane).allows(turn))
               previews.add(connector(in.id(), lane, out.id(), preferredLane(in, lane, out.id())));
         }
     connections = List.copyOf(previews);

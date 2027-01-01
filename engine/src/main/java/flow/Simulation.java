@@ -586,9 +586,7 @@ public final class Simulation {
 
   private boolean laneAllows(String road, int lane, String next) {
     var permitted = network.roads.get(road).laneTurns().get(lane);
-    return next == null
-        || permitted == Network.Turn.ANY
-        || permitted == network.geometry.turn(road, next);
+    return next == null || permitted.allows(network.geometry.turn(road, next));
   }
 
   private boolean targetReserved(String road, int lane) {
@@ -1507,11 +1505,8 @@ public final class Simulation {
                               java.util.stream.IntStream.range(0, r.lanes())
                                   .filter(
                                       i ->
-                                          r.laneTurns().get(i) == Network.Turn.ANY
-                                              || s.phases
-                                                  .get(s.phase)
-                                                  .turns()
-                                                  .contains(r.laneTurns().get(i)))
+                                          s.phases.get(s.phase).turns().stream()
+                                              .anyMatch(r.laneTurns().get(i)::allows))
                                   .mapToObj(i -> r.id() + "#" + i))
                       .toList(),
               s.yellow,
@@ -1522,11 +1517,8 @@ public final class Simulation {
                               java.util.stream.IntStream.range(0, r.lanes())
                                   .filter(
                                       i ->
-                                          r.laneTurns().get(i) == Network.Turn.ANY
-                                              || s.phases
-                                                  .get(s.phase)
-                                                  .turns()
-                                                  .contains(r.laneTurns().get(i)))
+                                          s.phases.get(s.phase).turns().stream()
+                                              .anyMatch(r.laneTurns().get(i)::allows))
                                   .mapToObj(i -> r.id() + "#" + i))
                       .toList()
                   : List.of()));

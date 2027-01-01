@@ -98,7 +98,13 @@ export interface Road {
   priority?: number;
   laneTurns?: Turn[];
 }
-export type Turn = "ANY" | "LEFT" | "THROUGH" | "RIGHT" | "UTURN";
+export type Turn =
+  | "ANY"
+  | "LEFT"
+  | "THROUGH"
+  | "THROUGH_RIGHT"
+  | "RIGHT"
+  | "UTURN";
 export interface ConnectorPath {
   id: string;
   shape: { x: number; y: number }[];

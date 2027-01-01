@@ -32,6 +32,7 @@ import {
   Zap,
 } from "lucide-react";
 import TrafficMap from "./TrafficMap";
+import { trafficStudy } from "./trafficStudy";
 import ScenarioLibrary from "./ScenarioLibrary";
 import QuickControls from "./QuickControls";
 import OptimizationWorkspace from "./OptimizationWorkspace";
@@ -882,7 +883,7 @@ function App() {
         </div>
       </aside>
       <main>
-        {page !== "Operations" && (
+        {page !== "Operations" && page !== "Scenarios" && (
           <header className="topbar">
             <div className="breadcrumb">
               Workspace <ChevronRight size={14} /> <b>{page}</b>
@@ -928,7 +929,7 @@ function App() {
               ) : (
                 <p>
                   {page === "Scenarios"
-                    ? "Choose a physical road layout and inspect its topology before loading."
+                    ? "Pick a layout to run traffic or compare signals side by side."
                     : page === "Optimization"
                       ? "Set signal timing, choose routes and coordinate vehicles."
                       : page === "Experiments"
@@ -1009,7 +1010,10 @@ function App() {
               catalog={catalog}
               busy={busy}
               active={state?.source ?? ""}
-              onLoad={loadCatalog}
+              onLoad={async (entry, compare) => {
+                const loaded = await loadCatalog(entry);
+                if (loaded) setCompareLive(compare);
+              }}
               onImport={() => fileRef.current?.click()}
               onSaved={() => scenarioRef.current?.click()}
             />
@@ -1688,7 +1692,7 @@ function App() {
                       veh/h · April 11, 2017 · OSM-derived geometry · modeled
                       signal timing and driving.{" "}
                       <a
-                        href={`https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=${historicalProfile.id.includes("magic") ? 70 : 67}`}
+                        href={trafficStudy(historicalProfile.id)?.url}
                         target="_blank"
                         rel="noreferrer"
                       >

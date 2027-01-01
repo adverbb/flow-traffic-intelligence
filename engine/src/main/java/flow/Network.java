@@ -33,7 +33,14 @@ public final class Network {
     LEFT,
     THROUGH,
     RIGHT,
-    UTURN
+    THROUGH_RIGHT,
+    UTURN;
+
+    public boolean allows(Turn movement) {
+      return this == ANY
+          || this == movement
+          || (this == THROUGH_RIGHT && (movement == THROUGH || movement == RIGHT));
+    }
   }
 
   public record ShapePoint(double x, double y) {}

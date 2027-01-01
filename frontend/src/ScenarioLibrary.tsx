@@ -1,6 +1,7 @@
 import { memo, useState, useRef } from "react";
 import {
   ArrowRight,
+  GitCompare,
   Check,
   Map as MapIcon,
   Search,
@@ -9,6 +10,20 @@ import {
 } from "lucide-react";
 import type { CatalogEntry, Network } from "./types";
 import "./library.css";
+import { trafficStudy } from "./trafficStudy";
+
+const locationName = (entry: CatalogEntry) =>
+  entry.name.replace(/ · (AM|PM)$/, "");
+function groupLocations(entries: CatalogEntry[]) {
+  const groups = new Map<string, CatalogEntry[]>();
+  for (const entry of entries) {
+    const key = locationName(entry);
+    const group = groups.get(key);
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
+  }
+  return [...groups.values()];
+}
 
 const totals = (entry: CatalogEntry) =>
   entry.network?.demandMovements?.reduce((sum, m) => sum + m.count, 0) ?? 0;
@@ -181,6 +196,7 @@ function TrafficCounts({ entry }: { entry: CatalogEntry }) {
   for (const m of movements)
     inbound.set(m.from, (inbound.get(m.from) ?? 0) + m.count);
   const total = totals(entry);
+  const study = trafficStudy(entry.id);
   return (
     <section className="atlas-counts">
       <b>Historical measured traffic</b>
@@ -222,14 +238,11 @@ function TrafficCounts({ entry }: { entry: CatalogEntry }) {
           and pedestrian behavior are modeled or unavailable.
         </p>
       </details>
-      <a
-        href={`https://santaclarita.gov/wp-content/uploads/sites/42/migration/Appendix%20E_TIS_11-20.pdf#page=${entry.id.includes("magic") ? 70 : 67}`}
-        target="_blank"
-        rel="noreferrer"
-      >
-        City traffic study ·{" "}
-        {entry.id.includes("magic") ? "pp. 70–71" : "pp. 67–68"}
-      </a>
+      {study && (
+        <a href={study.url} target="_blank" rel="noreferrer">
+          City traffic study · p. {study.page}
+        </a>
+      )}
     </section>
   );
 }
@@ -243,7 +256,7 @@ export default function ScenarioLibrary({
   active,
 }: {
   catalog: CatalogEntry[];
-  onLoad: (entry: CatalogEntry) => void;
+  onLoad: (entry: CatalogEntry, compare: boolean) => void;
   onImport: () => void;
   onSaved: () => void;
   busy: boolean;
@@ -254,23 +267,43 @@ export default function ScenarioLibrary({
   const [chosen, setChosen] = useState(
     () => catalog.find((e) => e.name === active)?.id ?? "four-way",
   );
+  const lastCard = useRef<HTMLButtonElement>(null);
   const preview = useRef<HTMLElement>(null);
   const categories = ["All", ...new Set(catalog.map((s) => s.category))];
-  const visible = catalog.filter(
-    (s) =>
-      (category === "All" || category === s.category) &&
-      query
-        .trim()
-        .toLowerCase()
-        .split(/\s+/)
-        .every((token) =>
-          [s.name, s.phenomenon, s.category, s.complexity, s.description]
-            .join(" ")
-            .toLowerCase()
-            .includes(token),
-        ),
+  const locations = groupLocations(catalog);
+  const peak = Math.max(1, ...catalog.map(totals));
+  const matches = new Set(
+    catalog.filter(
+      (s) =>
+        (category === "All" || category === s.category) &&
+        query
+          .trim()
+          .toLowerCase()
+          .split(/\s+/)
+          .every((token) =>
+            [s.name, s.phenomenon, s.category, s.complexity, s.description]
+              .join(" ")
+              .toLowerCase()
+              .includes(token),
+          ),
+    ),
   );
-  const selected = visible.find((s) => s.id === chosen) ?? visible[0];
+  // Keep both peaks accessible when only one matches a search such as "Lyons PM".
+  const visible = locations.filter((group) =>
+    group.some((e) => matches.has(e)),
+  );
+
+  const periods =
+    visible.find((group) => group.some((e) => e.id === chosen)) ??
+    visible[0] ??
+    [];
+  const selected =
+    periods.find((e) => e.id === chosen) ??
+    periods.find((e) => matches.has(e)) ??
+    periods[0];
+  const canCompare = Object.values(selected?.network?.junctions ?? {}).some(
+    (n) => n.control === "SIGNAL",
+  );
   const network = selected?.network;
   return (
     <div className="atlas">
@@ -282,7 +315,10 @@ export default function ScenarioLibrary({
             aria-label="Search scenarios"
             placeholder="Search layouts, roads or traffic patterns"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setChosen("");
+            }}
           />
         </label>
         <button className="ghost" onClick={onImport}>
@@ -305,8 +341,8 @@ export default function ScenarioLibrary({
             {c}
             <span>
               {c === "All"
-                ? catalog.length
-                : catalog.filter((s) => s.category === c).length}
+                ? locations.length
+                : locations.filter(([s]) => s.category === c).length}
             </span>
           </button>
         ))}
@@ -330,51 +366,99 @@ export default function ScenarioLibrary({
       ) : (
         <div className="atlas-layout">
           <div className="atlas-cards">
-            {visible.map((entry) => (
-              <button
-                className="atlas-card"
-                key={entry.id}
-                onClick={() => {
-                  setChosen(entry.id);
-                  if (preview.current) {
-                    preview.current.scrollTop = 0;
-                    if (getComputedStyle(preview.current).position !== "sticky")
-                      preview.current.scrollIntoView({ block: "start" });
-                  }
-                }}
-                aria-pressed={selected.id === entry.id}
-              >
-                <span className="atlas-image">
-                  <NetworkPreview network={entry.network} />
-                  {selected.id === entry.id && (
-                    <Check size={19} className="atlas-check" />
-                  )}
-                  {active === entry.name && <span>Loaded</span>}
-                </span>
-                <span className="atlas-caption">
-                  <span>
-                    {entry.complexity}
-                    {totals(entry) > 0 ? (
-                      <b>{count(totals(entry))} veh/h</b>
-                    ) : entry.id === "four-way" ? (
-                      <b>Start here</b>
-                    ) : null}
+            {visible.map((group) => {
+              const entry = group[0];
+              const measured = totals(entry) > 0;
+              return (
+                <button
+                  className="atlas-card"
+                  key={entry.id}
+                  onClick={(event) => {
+                    lastCard.current = event.currentTarget;
+                    setChosen(
+                      group.find((e) => e.id === chosen)?.id ??
+                        group.find((e) => matches.has(e))?.id ??
+                        entry.id,
+                    );
+                    if (preview.current) {
+                      preview.current.scrollTop = 0;
+                      if (
+                        getComputedStyle(preview.current).position !== "sticky"
+                      ) {
+                        preview.current.focus({ preventScroll: true });
+                        preview.current.scrollIntoView({ block: "start" });
+                      }
+                    }
+                  }}
+                  aria-pressed={periods === group}
+                >
+                  <span className="atlas-image">
+                    <NetworkPreview network={entry.network} />
+                    {periods === group && (
+                      <Check size={19} className="atlas-check" />
+                    )}
+                    {group.some((e) => e.name === active) && (
+                      <span>Loaded</span>
+                    )}
                   </span>
-                  <strong>{entry.name}</strong>
-                  <small>{entry.phenomenon}</small>
-                </span>
-              </button>
-            ))}
+                  {measured ? (
+                    <span className="atlas-caption">
+                      <strong>{locationName(entry)}</strong>
+                      <small>2017 peak · vehicles/h</small>
+                      {group.map((e) => (
+                        <span className="peak-row" key={e.id}>
+                          {e.name.slice(-2)}
+                          <i>
+                            <span
+                              style={{ width: (totals(e) / peak) * 100 + "%" }}
+                            />
+                          </i>
+                          <b>{count(totals(e))}</b>
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="atlas-caption">
+                      <span>
+                        {entry.complexity}
+                        {entry.id === "four-way" ? <b>Start here</b> : null}
+                      </span>
+                      <strong>{entry.name}</strong>
+                      <small>{entry.phenomenon}</small>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-          <aside className="atlas-preview" ref={preview}>
+          <aside
+            className="atlas-preview"
+            ref={preview}
+            tabIndex={-1}
+            aria-label="Scenario preview"
+          >
             <div className="atlas-preview-head">
               <h2>Scenario preview</h2>
               <span>{selected.category}</span>
+              <button
+                className="text-button atlas-back"
+                onClick={() => {
+                  const card = lastCard.current?.isConnected
+                    ? lastCard.current
+                    : document.querySelector<HTMLButtonElement>(
+                        ".atlas-card[aria-pressed=true]",
+                      );
+                  card?.focus({ preventScroll: true });
+                  card?.scrollIntoView({ block: "center" });
+                }}
+              >
+                Back to layouts
+              </button>
             </div>
             <div className="atlas-image">
               <NetworkPreview network={network} detailed />
             </div>
-            {network && (
+            {network && !totals(selected) && (
               <div className="atlas-key">
                 <span>Entry / exit</span>
                 <span>Signal</span>
@@ -383,8 +467,29 @@ export default function ScenarioLibrary({
               </div>
             )}
             <div className="atlas-body">
-              <h3>{selected.name}</h3>
-              {network && (
+              <h3>{locationName(selected)}</h3>
+              {totals(selected) > 0 && (
+                <small>Historical traffic · Modeled signals</small>
+              )}
+              {totals(selected) > 0 && (
+                <div
+                  className="peak-toggle"
+                  role="group"
+                  aria-label="Peak hour"
+                >
+                  {periods.map((e) => (
+                    <button
+                      key={e.id}
+                      aria-pressed={e.id === selected.id}
+                      onClick={() => setChosen(e.id)}
+                    >
+                      {e.id.endsWith("-am") ? "Morning" : "Evening"}
+                      <small>{count(totals(e))} veh/h</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {network && !totals(selected) && (
                 <div className="atlas-totals">
                   <span>
                     <b>{Object.keys(network.junctions).length}</b> nodes
@@ -397,15 +502,24 @@ export default function ScenarioLibrary({
               <button
                 className="primary full"
                 disabled={busy}
-                onClick={() => onLoad(selected)}
+                onClick={() => onLoad(selected, false)}
               >
                 {network ? "Load scenario" : "Open ring laboratory"}
                 <ArrowRight size={16} />
               </button>
+              {canCompare && (
+                <button
+                  disabled={busy}
+                  className="ghost full"
+                  onClick={() => onLoad(selected, true)}
+                >
+                  <GitCompare size={16} />
+                  Compare signals
+                </button>
+              )}
               {network && (
                 <small>
-                  Replaces live traffic. Save your current scenario first if
-                  needed.
+                  Loading resets live traffic. Save first to keep your setup.
                 </small>
               )}
               <p>{selected.description}</p>
@@ -420,11 +534,13 @@ export default function ScenarioLibrary({
                     View mapped intersection · OpenStreetMap
                   </a>
                 )}
-              <p>
-                {network
-                  ? "After loading, adjust demand and autonomous adoption in Operations. Choose signal and routing algorithms in Optimization."
-                  : "Adjust reaction time, adoption and braking disturbances in the ring lab."}
-              </p>
+              {!totals(selected) && (
+                <p>
+                  {network
+                    ? "After loading, adjust demand and autonomous adoption in Operations. Choose signal and routing algorithms in Optimization."
+                    : "Adjust reaction time, adoption and braking disturbances in the ring lab."}
+                </p>
+              )}
             </div>
           </aside>
         </div>

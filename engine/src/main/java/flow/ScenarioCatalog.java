@@ -55,6 +55,78 @@ public final class ScenarioCatalog {
               "Advanced",
               SantaClaritaIntersections.magicMountain(true)),
           new Entry(
+              "wiley-lyons-am",
+              "Wiley Canyon Road × Lyons Avenue · AM",
+              "Santa Clarita",
+              "Peak hour starting at 7:30 AM on April 11, 2017. Watch right turns share lanes with"
+                  + " traffic on Lyons.",
+              "Historical demand · modeled signals",
+              "Advanced",
+              SantaClaritaIntersections.wileyLyons(false)),
+          new Entry(
+              "wiley-lyons-pm",
+              "Wiley Canyon Road × Lyons Avenue · PM",
+              "Santa Clarita",
+              "Peak hour starting at 4:15 PM on April 11, 2017. Watch right turns share lanes with"
+                  + " traffic on Lyons.",
+              "Historical demand · modeled signals",
+              "Advanced",
+              SantaClaritaIntersections.wileyLyons(true)),
+          new Entry(
+              "orchard-lyons-am",
+              "Orchard Village Road × Lyons Avenue · AM",
+              "Santa Clarita",
+              "Peak hour starting at 7:15 AM on April 11, 2017. Watch two left-turn lanes feed"
+                  + " Lyons from Orchard Village. Valley Street forms the south approach.",
+              "Historical demand · modeled signals",
+              "Advanced",
+              SantaClaritaIntersections.orchardLyons(false)),
+          new Entry(
+              "orchard-lyons-pm",
+              "Orchard Village Road × Lyons Avenue · PM",
+              "Santa Clarita",
+              "Peak hour starting at 4:15 PM on April 11, 2017. Watch two left-turn lanes feed"
+                  + " Lyons from Orchard Village. Valley Street forms the south approach.",
+              "Historical demand · modeled signals",
+              "Advanced",
+              SantaClaritaIntersections.orchardLyons(true)),
+          new Entry(
+              "orchard-wiley-am",
+              "Orchard Village Road × Wiley Canyon Road · AM",
+              "Santa Clarita",
+              "Peak hour starting at 7:15 AM on April 11, 2017. Follow the diagonal approaches and"
+                  + " compare queues along Orchard Village.",
+              "Historical demand · modeled signals",
+              "Advanced",
+              SantaClaritaIntersections.orchardWiley(false)),
+          new Entry(
+              "orchard-wiley-pm",
+              "Orchard Village Road × Wiley Canyon Road · PM",
+              "Santa Clarita",
+              "Peak hour starting at 4:45 PM on April 11, 2017. Follow the diagonal approaches and"
+                  + " compare queues along Orchard Village.",
+              "Historical demand · modeled signals",
+              "Advanced",
+              SantaClaritaIntersections.orchardWiley(true)),
+          new Entry(
+              "newhall-lyons-am",
+              "Newhall Avenue × Lyons Avenue · AM",
+              "Santa Clarita",
+              "Peak hour starting at 7:30 AM on April 11, 2017. See how right turns from Lyons"
+                  + " compete with through traffic near Old Town.",
+              "Historical demand · modeled signals",
+              "Advanced",
+              SantaClaritaIntersections.newhallLyons(false)),
+          new Entry(
+              "newhall-lyons-pm",
+              "Newhall Avenue × Lyons Avenue · PM",
+              "Santa Clarita",
+              "Peak hour starting at 4:15 PM on April 11, 2017. See how right turns from Lyons"
+                  + " compete with through traffic near Old Town.",
+              "Historical demand · modeled signals",
+              "Advanced",
+              SantaClaritaIntersections.newhallLyons(true)),
+          new Entry(
               "mcbean-newhall",
               "McBean Parkway × Newhall Ranch Road",
               "Santa Clarita",

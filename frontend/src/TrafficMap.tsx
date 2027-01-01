@@ -1069,7 +1069,26 @@ export default function TrafficMap({
           ? [arrowPoint(0.23, side * 0.25), tip, arrowPoint(0.81, side * 0.25)]
           : [arrowPoint(0.52, -0.8), tip, arrowPoint(0.52, 0.8)];
         arrows.push(
-          feature({ type: "MultiLineString", coordinates: [shaft, head] }),
+          feature({
+            type: "MultiLineString",
+            coordinates:
+              turn === "THROUGH_RIGHT"
+                ? [
+                    shaft,
+                    head,
+                    [
+                      arrowPoint(-0.35, 0),
+                      arrowPoint(0.1, 0.3),
+                      arrowPoint(0.1, 1.3),
+                    ],
+                    [
+                      arrowPoint(-0.18, 0.8),
+                      arrowPoint(0.1, 1.3),
+                      arrowPoint(0.38, 0.8),
+                    ],
+                  ]
+                : [shaft, head],
+          }),
         );
       }
       if (road.length < 32 || road.laneTurns?.some((t) => t !== "ANY"))
@@ -1278,7 +1297,7 @@ export default function TrafficMap({
                 " · Lane " +
                 (lane + 1) +
                 " · " +
-                (r.laneTurns?.[lane] ?? "ANY"),
+                (r.laneTurns?.[lane] ?? "ANY").replace("_", " + "),
             },
           ),
         ),
@@ -1317,7 +1336,7 @@ export default function TrafficMap({
               : turns?.length && turns.every((t) => t === "LEFT")
                 ? "Left turn"
                 : turns?.includes("THROUGH") && !turns.includes("LEFT")
-                  ? turns.includes("RIGHT")
+                  ? turns.includes("RIGHT") || turns.includes("THROUGH_RIGHT")
                     ? "Thru + right"
                     : "Through"
                   : "Green";
@@ -1530,7 +1549,7 @@ export default function TrafficMap({
                 " · Lane " +
                 (lane + 1) +
                 " · " +
-                (road.laneTurns?.[lane] ?? "ANY") +
+                (road.laneTurns?.[lane] ?? "ANY").replace("_", " + ") +
                 " · " +
                 (signal.clearance && !signal.yellow
                   ? "All-red clearance"

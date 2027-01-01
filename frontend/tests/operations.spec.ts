@@ -246,3 +246,43 @@ test("locks historical demand and compares a modified strategy", async ({
     .toBe(state.config.strategy);
   expect(errors).toEqual([]);
 });
+
+test("selects a peak hour and opens a matched comparison from the library", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New scenario" }).click();
+  await page
+    .getByRole("button", { name: "Santa Clarita", exact: true })
+    .click();
+  await expect(page.locator(".atlas-card")).toHaveCount(7);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("Search scenarios").fill("Lyons PM");
+  await expect(page.locator(".atlas-card")).toHaveCount(3);
+  const card = page.getByRole("button", { name: /Wiley Canyon Road × Lyons/ });
+  await card.click();
+  await expect(page.getByRole("button", { name: /Evening/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Back to layouts" }).click();
+  await expect(card).toBeInViewport();
+  await card.click();
+  await page.getByRole("button", { name: /Morning/ }).click();
+  await expect(page.getByText(/Arrivals by approach/)).toContainText("3,210");
+  await page.getByRole("button", { name: /Evening/ }).click();
+  await expect(
+    page.getByRole("link", { name: /City traffic study/ }),
+  ).toHaveAttribute("href", /#page=74$/);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Compare signals" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Live signal comparison" }),
+  ).toBeVisible();
+  const state = await (await request.get("/api/state")).json();
+  expect(state.source).toMatch(/Wiley Canyon Road × Lyons Avenue · PM/);
+  expect(state.config.demand * 3600).toBeCloseTo(3743);
+});

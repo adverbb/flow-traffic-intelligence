@@ -6,6 +6,51 @@ import org.junit.jupiter.api.Test;
 
 class EngineTest {
   @Test
+  void historicalPeakVolumesHaveUsableMovements() {
+    var expected =
+        java.util.Map.of(
+            "wiley-lyons",
+            new int[] {3210, 3743},
+            "orchard-lyons",
+            new int[] {3368, 3754},
+            "orchard-wiley",
+            new int[] {3289, 3240},
+            "newhall-lyons",
+            new int[] {2398, 2897});
+    expected.forEach(
+        (site, volumes) -> {
+          for (int i = 0; i < 2; i++) {
+            var graph = ScenarioCatalog.get(site + (i == 0 ? "-am" : "-pm")).network();
+            assertEquals(
+                volumes[i],
+                graph.demandMovements.stream().mapToInt(Network.DemandMovement::count).sum(),
+                site);
+            assertEquals(12, graph.demandMovements.size());
+            for (var turn : graph.demandMovements)
+              assertTrue(
+                  graph.geometry.connections.stream()
+                      .anyMatch(
+                          c ->
+                              graph.roads.get(c.incoming()).from().equals(turn.from())
+                                  && graph.roads.get(c.outgoing()).to().equals(turn.to())),
+                  turn.toString());
+            for (var road : graph.roads.values()) {
+              if (!road.laneTurns().contains(Network.Turn.THROUGH_RIGHT)) continue;
+              assertEquals(
+                  java.util.Set.of(Network.Turn.THROUGH, Network.Turn.RIGHT),
+                  graph.geometry.connections.stream()
+                      .filter(
+                          c ->
+                              c.incoming().equals(road.id())
+                                  && c.incomingLane() == road.lanes() - 1)
+                      .map(JunctionGeometry.Connector::turn)
+                      .collect(java.util.stream.Collectors.toSet()));
+            }
+          }
+        });
+  }
+
+  @Test
   void roadMeanQueuesIncludeEveryTickAndStartUndefined() {
     var engine = new Simulation(Network.grid(3), Simulation.Config.defaults());
     var expected = new java.util.HashMap<String, Integer>();
