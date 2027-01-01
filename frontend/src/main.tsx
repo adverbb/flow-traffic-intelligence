@@ -206,6 +206,7 @@ function App() {
     window.scrollTo(0, 0);
     if (page !== "Operations") setCompareLive(false);
   }, [page]);
+  const [compareDrivers, setCompareDrivers] = useState(false);
   const [compareLive, setCompareLive] = useState(false);
   const [menu, setMenu] = useState(false);
   const [guideOpen, setGuideOpen] = useState<boolean | null>(null);
@@ -502,12 +503,16 @@ function App() {
     }
     return result;
   }
-  async function openExampleComparison() {
-    const entry = catalog.find((item) => item.id === "mcbean-valencia-am");
+  async function openExampleComparison(drivers = false) {
+    const entry = catalog.find(
+      (item) =>
+        item.id === (drivers ? "lyons-corridor-am" : "mcbean-valencia-am"),
+    );
     if (!entry) return;
     const loaded = await loadCatalog(entry, initial);
     if (loaded) {
       dismissGuide();
+      setCompareDrivers(drivers);
       setCompareLive(true);
     }
   }
@@ -709,7 +714,7 @@ function App() {
   const historicalProfile = state?.network.demandMovements?.length
     ? catalog.find(
         (entry) =>
-          entry.category === "Santa Clarita" &&
+          trafficStudy(entry.id) &&
           JSON.stringify(entry.network?.demandMovements) ===
             JSON.stringify(state.network.demandMovements),
       )
@@ -951,7 +956,10 @@ function App() {
                       ? undefined
                       : "Load a scenario with traffic lights to compare controllers"
                   }
-                  onClick={() => setCompareLive(!compareLive)}
+                  onClick={() => {
+                    setCompareDrivers(false);
+                    setCompareLive(!compareLive);
+                  }}
                 >
                   <GitCompare size={16} />{" "}
                   {compareLive ? "Turn comparison off" : "Compare signals"}
@@ -1010,9 +1018,12 @@ function App() {
               catalog={catalog}
               busy={busy}
               active={state?.source ?? ""}
-              onLoad={async (entry, compare) => {
+              onLoad={async (entry, compare, drivers = false) => {
                 const loaded = await loadCatalog(entry);
-                if (loaded) setCompareLive(compare);
+                if (loaded) {
+                  setCompareDrivers(drivers);
+                  setCompareLive(compare);
+                }
               }}
               onImport={() => fileRef.current?.click()}
               onSaved={() => scenarioRef.current?.click()}
@@ -1034,7 +1045,12 @@ function App() {
             />
           )}
           {page === "Operations" && compareLive && state && (
-            <LiveComparison key={state.generation} layers={layers} />
+            <LiveComparison
+              key={state.generation}
+              layers={layers}
+              drivers={compareDrivers}
+              onDrivers={setCompareDrivers}
+            />
           )}
           {page === "Operations" &&
             !compareLive &&
@@ -1045,11 +1061,11 @@ function App() {
                 {showGuide && (
                   <section className="guide-strip" aria-label="Getting started">
                     <div className="guide-text">
-                      <strong>Can better signals shorten the wait?</strong>
+                      <strong>What helps more cars get through?</strong>
                       <span>
-                        Try a Santa Clarita intersection with historical traffic
-                        demand. Play fixed and adaptive signals together and
-                        compare the queues.
+                        Run the same traffic twice. Change just the lights or
+                        just the drivers, then compare finished trips and
+                        waiting time.
                       </span>
                     </div>
                     <button
@@ -1060,9 +1076,19 @@ function App() {
                           (entry) => entry.id === "mcbean-valencia-am",
                         )
                       }
-                      onClick={openExampleComparison}
+                      onClick={() => openExampleComparison(false)}
                     >
                       Open example comparison <ArrowRight size={15} />
+                    </button>
+                    <button
+                      className="ghost"
+                      disabled={
+                        busy ||
+                        !catalog.some((e) => e.id === "lyons-corridor-am")
+                      }
+                      onClick={() => openExampleComparison(true)}
+                    >
+                      Try self-driving cars on Lyons
                     </button>
                     <button className="text-button" onClick={dismissGuide}>
                       Dismiss

@@ -25,6 +25,7 @@ function groupLocations(entries: CatalogEntry[]) {
   return [...groups.values()];
 }
 
+const isCorridor = (e: CatalogEntry) => e.id.startsWith("lyons-corridor-");
 const totals = (entry: CatalogEntry) =>
   entry.network?.demandMovements?.reduce((sum, m) => sum + m.count, 0) ?? 0;
 const count = (n: number) => n.toLocaleString("en-US");
@@ -92,7 +93,8 @@ export const NetworkPreview = memo(function NetworkPreview({
     minY = Math.min(...ys);
   const w = Math.max(...xs) - minX,
     h = Math.max(...ys) - minY;
-  const hasDirections = detailed && network.originLat != null;
+  const hasDirections =
+    detailed && network.originLat != null && nodes.length === 5;
   const scale = Math.min(
     164 / Math.max(30, w),
     (hasDirections ? 76 : 90) / Math.max(30, h),
@@ -199,7 +201,11 @@ function TrafficCounts({ entry }: { entry: CatalogEntry }) {
   const study = trafficStudy(entry.id);
   return (
     <section className="atlas-counts">
-      <b>Historical measured traffic</b>
+      <b>
+        {isCorridor(entry)
+          ? "Modeled trips across three signals"
+          : "Historical measured traffic"}
+      </b>
       <p>Arrivals by approach · {count(total)} veh/h</p>
       {[...inbound]
         .sort((a, b) => b[1] - a[1])
@@ -213,7 +219,9 @@ function TrafficCounts({ entry }: { entry: CatalogEntry }) {
           </div>
         ))}
       <details>
-        <summary>View turning counts</summary>
+        <summary>
+          {isCorridor(entry) ? "View modeled trips" : "View turning counts"}
+        </summary>
         <table>
           <thead>
             <tr>
@@ -233,9 +241,11 @@ function TrafficCounts({ entry }: { entry: CatalogEntry }) {
           </tbody>
         </table>
         <p>
-          Counts weight each turn. Observed lane groups determine permitted
-          movements. Pocket lengths, connector geometry, current signal timing
-          and pedestrian behavior are modeled or unavailable.
+          {isCorridor(entry)
+            ? "Only trips entering from outside the corridor are counted. Downstream turn shares determine destinations."
+            : "Counts weight each turn. Observed lane groups determine permitted movements."}{" "}
+          Pocket lengths, connector geometry, current signal timing and
+          pedestrian behavior are modeled or unavailable.
         </p>
       </details>
       {study && (
@@ -256,7 +266,7 @@ export default function ScenarioLibrary({
   active,
 }: {
   catalog: CatalogEntry[];
-  onLoad: (entry: CatalogEntry, compare: boolean) => void;
+  onLoad: (entry: CatalogEntry, compare: boolean, drivers?: boolean) => void;
   onImport: () => void;
   onSaved: () => void;
   busy: boolean;
@@ -404,7 +414,11 @@ export default function ScenarioLibrary({
                   {measured ? (
                     <span className="atlas-caption">
                       <strong>{locationName(entry)}</strong>
-                      <small>2017 peak · vehicles/h</small>
+                      <small>
+                        {isCorridor(entry)
+                          ? "3 signals · modeled veh/h"
+                          : "2017 peak · vehicles/h"}
+                      </small>
                       {group.map((e) => (
                         <span className="peak-row" key={e.id}>
                           {e.name.slice(-2)}
@@ -469,7 +483,11 @@ export default function ScenarioLibrary({
             <div className="atlas-body">
               <h3>{locationName(selected)}</h3>
               {totals(selected) > 0 && (
-                <small>Historical traffic · Modeled signals</small>
+                <small>
+                  {isCorridor(selected)
+                    ? "3 linked signals · Modeled trips"
+                    : "Historical traffic · Modeled signals"}
+                </small>
               )}
               {totals(selected) > 0 && (
                 <div
@@ -517,6 +535,15 @@ export default function ScenarioLibrary({
                   Compare signals
                 </button>
               )}
+              {canCompare && (
+                <button
+                  disabled={busy}
+                  className="ghost full"
+                  onClick={() => onLoad(selected, true, true)}
+                >
+                  Compare self-driving cars
+                </button>
+              )}
               {network && (
                 <small>
                   Loading resets live traffic. Save first to keep your setup.
@@ -527,11 +554,11 @@ export default function ScenarioLibrary({
               {selected.category === "Santa Clarita" &&
                 network?.originLat != null && (
                   <a
-                    href={`https://www.openstreetmap.org/?mlat=${network.originLat}&mlon=${network.originLon}#map=17/${network.originLat}/${network.originLon}`}
+                    href={`https://www.openstreetmap.org/?mlat=${network.originLat}&mlon=${network.originLon}#map=${isCorridor(selected) ? 14 : 17}/${network.originLat}/${network.originLon}`}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    View mapped intersection · OpenStreetMap
+                    View on OpenStreetMap
                   </a>
                 )}
               {!totals(selected) && (

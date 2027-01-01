@@ -6,6 +6,40 @@ import org.junit.jupiter.api.Test;
 
 class EngineTest {
   @Test
+  void lyonsPreservesBoundaryDemandAndCarriesSameCarsAcrossThreeSignals() {
+    for (boolean pm : new boolean[] {false, true}) {
+      var graph = LyonsCorridor.build(pm);
+      assertEquals(8, graph.junctions.values().stream().filter(Network.Junction::terminal).count());
+      int volume = graph.demandMovements.stream().mapToInt(Network.DemandMovement::count).sum();
+      assertEquals(pm ? 5379 : 4718, volume);
+      var sim =
+          new Simulation(
+              graph,
+              new Simulation.Config(
+                  42, volume / 3600.0, 0, Simulation.Strategy.FIXED, .1, true, 4));
+      assertEquals(3, sim.snapshot().signals().size());
+      var traversals = new java.util.HashMap<Long, java.util.Set<String>>();
+      var reached = new java.util.HashSet<String>();
+      for (int i = 0; i < 4200; i++) {
+        sim.step();
+        if (i % 10 != 0) continue;
+        sim.assertInvariants();
+        for (var v : sim.snapshot().vehicles()) {
+          String origin = graph.roads.get(v.originalRoute().getFirst()).from();
+          if (!(origin.equals("Lyons West") && v.destination().equals("Lyons East")
+              || origin.equals("Lyons East") && v.destination().equals("Lyons West"))) continue;
+          var road = graph.roads.get(v.road());
+          var seen = traversals.computeIfAbsent(v.id(), k -> new java.util.HashSet<>());
+          if (graph.junctions.get(road.to()).control() == Network.Control.SIGNAL)
+            seen.add(road.to());
+          if (road.to().equals(v.destination()) && seen.size() == 3) reached.add(origin);
+        }
+      }
+      assertEquals(java.util.Set.of("Lyons West", "Lyons East"), reached);
+    }
+  }
+
+  @Test
   void historicalPeakVolumesHaveUsableMovements() {
     var expected =
         java.util.Map.of(

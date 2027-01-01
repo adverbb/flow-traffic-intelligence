@@ -30,24 +30,35 @@ final class LiveSignalComparison {
       Network graph,
       Simulation.Config config,
       List<Simulation.Incident> incidents,
-      Optimization.SignalMode mode) {
-    if (mode != Optimization.SignalMode.ADAPTIVE && mode != Optimization.SignalMode.MAX_PRESSURE)
+      Optimization.SignalMode mode,
+      Double selfDrivingShare) {
+    boolean drivers = selfDrivingShare != null;
+    if (drivers && mode != Optimization.SignalMode.FIXED)
+      throw new IllegalArgumentException("Driver comparisons require fixed timing");
+    if (!drivers
+        && mode != Optimization.SignalMode.ADAPTIVE
+        && mode != Optimization.SignalMode.MAX_PRESSURE)
       throw new IllegalArgumentException("Choose adaptive or max-pressure signals");
-    fixed = new Simulation(graph, withSignals(config, Optimization.SignalMode.FIXED));
+    fixed =
+        new Simulation(
+            graph, variant(config, Optimization.SignalMode.FIXED, drivers ? 0 : config.autonomy()));
     if (fixed.snapshot().signals().isEmpty())
       throw new IllegalArgumentException("Load a network with traffic signals to compare");
-    optimized = new Simulation(graph, withSignals(config, mode));
+    optimized =
+        new Simulation(
+            graph, variant(config, mode, drivers ? selfDrivingShare : config.autonomy()));
     for (var incident : incidents) {
       fixed.incident(incident);
       optimized.incident(incident);
     }
   }
 
-  private static Simulation.Config withSignals(Simulation.Config c, Optimization.SignalMode mode) {
+  private static Simulation.Config variant(
+      Simulation.Config c, Optimization.SignalMode mode, double share) {
     return new Simulation.Config(
         c.seed(),
         c.demand(),
-        c.autonomy(),
+        share,
         c.strategy(),
         c.latency(),
         c.communication(),

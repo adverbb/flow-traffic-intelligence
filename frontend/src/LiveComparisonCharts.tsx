@@ -20,11 +20,13 @@ function clock(seconds: number) {
 }
 
 export default function LiveComparisonCharts({
+  baseline,
   history,
   optimizedName,
   road,
   sampleInterval,
 }: {
+  baseline: string;
   history: readonly ComparisonSample[];
   optimizedName: string;
   road?: string;
@@ -44,7 +46,7 @@ export default function LiveComparisonCharts({
             ? sample
             : nearest,
         );
-  const names = ["Fixed", optimizedName] as const;
+  const names = [baseline, optimizedName] as const;
 
   return (
     <section

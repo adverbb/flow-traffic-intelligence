@@ -157,13 +157,13 @@ public class LiveService {
   private final Map<String, LiveSignalComparison> liveComparisons = new HashMap<>();
 
   public synchronized LiveSignalComparison.Started startLiveComparison(
-      Optimization.SignalMode mode) {
+      Optimization.SignalMode mode, Double selfDrivingShare) {
     if (liveComparisons.size() >= 4)
       throw new IllegalStateException(
           "Too many live comparisons. Close another comparison and retry.");
     var comparison =
         new LiveSignalComparison(
-            network, simulation.effectiveConfig(), scenario().incidents(), mode);
+            network, simulation.effectiveConfig(), scenario().incidents(), mode, selfDrivingShare);
     var frame = comparison.frame();
     liveComparisons.put(frame.id(), comparison);
     return new LiveSignalComparison.Started(source, network, frame);

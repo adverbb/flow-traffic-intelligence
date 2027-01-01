@@ -4,6 +4,8 @@ An interactive transportation optimization laboratory that uses a deterministic 
 
 **Research question:** How much congestion can intelligent routing, signals, and vehicle cooperation eliminate before roads need to expand?
 
+**Try the [Lyons Avenue corridor](docs/LYONS.md).** Watch the same cars travel between Wiley Canyon, Orchard Village and Newhall Avenue. Test one change at a time. Can different lights reduce the wait? Can self-driving cars help more trips finish? The linked study includes 70 reproducible simulations, including cases where responsive signals performed worse.
+
 In the original bundled-strategy experiment on the included 4 × 4 synthetic grid, three 600-second trials per strategy at 1.5 vehicles/s produced the following results. Each trial generated 900 requests. These are model observations, with different autonomous adoption between baseline and intervention scenarios.
 
 | Strategy | Mean completed-trip time (s) | Sample SD (s) | Trips completed | Mean stopped delay (s) |
@@ -179,7 +181,7 @@ License: [MIT](LICENSE). OpenStreetMap extract is separately governed by the ODb
 
 ## Historical-demand and measurement laboratory
 
-Open **Scenarios → Santa Clarita** and pick one of seven locations. Six have morning and evening traffic counts from April 11, 2017. Each card uses the same scale for vehicles per hour. Choose **Morning** or **Evening**, then **Load scenario** for a single run or **Compare signals** for a paused, matched pair. The simulator samples reported turning movements and initializes the observed aggregate flow. Junction centerlines use simplified OpenStreetMap geometry; the signal timing and movement-level geometry are modeled. In **Experiments**, explicitly lock the current configuration, change strategy or vehicle behavior, and run matched-seed comparisons. Analytics includes queue exposure, stopped-time, blocked demand, travel reliability, utilization, approach waiting, and CSV/JSON export. See the [measurement definitions, source and limitations](docs/PERFORMANCE_ANALYTICS.md).
+Open **Scenarios → Santa Clarita** and pick one of seven intersections or the connected Lyons Avenue corridor. Six have morning and evening traffic counts from April 11, 2017. Each card uses the same scale for vehicles per hour. Choose **Morning** or **Evening**, then **Load scenario** for a single run or **Compare signals** for a paused, matched pair. The simulator samples reported turning movements and initializes the observed aggregate flow. Junction centerlines use simplified OpenStreetMap geometry; the signal timing and movement-level geometry are modeled. In **Experiments**, explicitly lock the current configuration, change strategy or vehicle behavior, and run matched-seed comparisons. Analytics includes queue exposure, stopped-time, blocked demand, travel reliability, utilization, approach waiting, and CSV/JSON export. See the [measurement definitions, source and limitations](docs/PERFORMANCE_ANALYTICS.md).
 
 ## Connected intersection laboratory
 

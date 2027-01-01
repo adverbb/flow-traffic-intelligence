@@ -18,12 +18,12 @@ public class FlowController {
     this.service = service;
   }
 
-  public record LiveComparisonRequest(Optimization.SignalMode mode) {}
+  public record LiveComparisonRequest(Optimization.SignalMode mode, Double selfDrivingShare) {}
 
   @PostMapping("/live-comparisons")
   public LiveSignalComparison.Started startLiveComparison(
       @RequestBody LiveComparisonRequest request) {
-    return service.startLiveComparison(request.mode());
+    return service.startLiveComparison(request.mode(), request.selfDrivingShare());
   }
 
   @GetMapping("/live-comparisons/{id}")

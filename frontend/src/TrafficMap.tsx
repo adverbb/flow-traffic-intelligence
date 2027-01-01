@@ -63,7 +63,7 @@ const roadColors = {
   closed: "#f15e67",
 };
 
-function point(network: Network, x: number, y: number): Coordinate {
+export function point(network: Network, x: number, y: number): Coordinate {
   const lat = network.originLat ?? 0;
   const lon = network.originLon ?? 0;
   return [
@@ -389,6 +389,10 @@ function LegendItem({
   );
 }
 
+export const isLyons = (network: Network) =>
+  ["Wiley Canyon", "Orchard Village", "Newhall Ave"].every(
+    (id) => network.junctions[id]?.control === "SIGNAL",
+  );
 export default function TrafficMap({
   network,
   snapshot,
@@ -398,6 +402,7 @@ export default function TrafficMap({
   onSelect,
   selected,
   onMapReady,
+  driverComparison,
   queueComparison,
   showQueueDifference = false,
 }: {
@@ -409,6 +414,7 @@ export default function TrafficMap({
   onSelect: (s: Selection) => void;
   selected: Selection | null;
   onMapReady?: (map: GLMap) => () => void;
+  driverComparison?: string;
   queueComparison?: RoadQueueComparison;
   showQueueDifference?: boolean;
 }) {
@@ -1144,8 +1150,9 @@ export default function TrafficMap({
 
   useEffect(() => {
     if (!ready || !map.current || !layers.details) return;
-    const terminals = Object.values(network.junctions).filter(
-      (node) => node.terminal,
+    const corridor = isLyons(network);
+    const terminals = Object.values(network.junctions).filter((node) =>
+      corridor ? node.control === "SIGNAL" : node.terminal,
     );
     if (terminals.length > 16) return;
     const markers = terminals.map((node) => {
@@ -1194,10 +1201,11 @@ export default function TrafficMap({
           .addTo(map.current!);
       }
       label.textContent = node.id;
+      if (corridor) label.classList.add("corridor-label");
       return new maplibregl.Marker({
         element: label,
         anchor: "bottom",
-        offset: [0, -9],
+        offset: [0, corridor ? -40 : -9],
       })
         .setLngLat(point(network, node.x, node.y))
         .addTo(map.current!);
@@ -1218,7 +1226,18 @@ export default function TrafficMap({
         el.style.translate = "";
         let box = el.getBoundingClientRect();
         // Keep a nearby label in frame on narrow displays if it still points to the same approach.
-        if (el.classList.contains("approach-label") && viewport.width < 600) {
+        if (
+          el.classList.contains("corridor-label") &&
+          instance.getZoom() > 16
+        ) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        if (
+          (el.classList.contains("approach-label") ||
+            el.classList.contains("corridor-label")) &&
+          viewport.width < 600
+        ) {
           const dx =
             Math.max(0, viewport.left + 6 - box.left) -
             Math.max(0, box.right - viewport.right + 6);
@@ -1398,9 +1417,11 @@ export default function TrafficMap({
           comparisonSelected: Boolean(queueComparison) && isSelected,
           tooltip: pair
             ? v.id +
-              " · Fixed " +
+              (driverComparison ? " · Human only " : " · Fixed ") +
               pair.fixed +
-              " queued · Optimized " +
+              (driverComparison
+                ? " queued · " + driverComparison + " "
+                : " queued · Optimized ") +
               pair.optimized +
               " queued · " +
               (difference === 0
@@ -1663,6 +1684,7 @@ export default function TrafficMap({
     selected,
     overlay,
     roadHighlight,
+    driverComparison,
     queueComparison,
     showQueueDifference,
   ]);

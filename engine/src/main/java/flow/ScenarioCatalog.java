@@ -16,6 +16,8 @@ public final class ScenarioCatalog {
 
   private static final List<Entry> ENTRIES =
       List.of(
+          lyons(false),
+          lyons(true),
           new Entry(
               "mcbean-valencia-am",
               "McBean Parkway × Valencia Boulevard · AM",
@@ -239,6 +241,19 @@ public final class ScenarioCatalog {
               "Shockwave propagation",
               "Beginner",
               null));
+
+  private static Entry lyons(boolean pm) {
+    return new Entry(
+        pm ? "lyons-corridor-pm" : "lyons-corridor-am",
+        "Lyons Avenue corridor · " + (pm ? "PM" : "AM"),
+        "Santa Clarita",
+        "Follow traffic from Wiley Canyon through Orchard Village to Newhall Avenue. Trips are"
+            + " modeled from 2017 peak counts at the eight entrances and local turning shares."
+            + " Signal timing is modeled.",
+        "Three connected signals · modeled trips",
+        "Advanced",
+        LyonsCorridor.build(pm));
+  }
 
   private ScenarioCatalog() {}
 

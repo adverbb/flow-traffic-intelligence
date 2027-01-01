@@ -256,10 +256,10 @@ test("selects a peak hour and opens a matched comparison from the library", asyn
   await page
     .getByRole("button", { name: "Santa Clarita", exact: true })
     .click();
-  await expect(page.locator(".atlas-card")).toHaveCount(7);
+  await expect(page.locator(".atlas-card")).toHaveCount(8);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel("Search scenarios").fill("Lyons PM");
-  await expect(page.locator(".atlas-card")).toHaveCount(3);
+  await expect(page.locator(".atlas-card")).toHaveCount(4);
   const card = page.getByRole("button", { name: /Wiley Canyon Road × Lyons/ });
   await card.click();
   await expect(page.getByRole("button", { name: /Evening/ })).toHaveAttribute(
@@ -285,4 +285,69 @@ test("selects a peak hour and opens a matched comparison from the library", asyn
   const state = await (await request.get("/api/state")).json();
   expect(state.source).toMatch(/Wiley Canyon Road × Lyons Avenue · PM/);
   expect(state.config.demand * 3600).toBeCloseTo(3743);
+  await page.getByRole("button", { name: "Turn comparison off" }).click();
+});
+
+test("Lyons keeps the lights fixed for driver comparisons and supports corridor signal tests", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(45000);
+  await page.goto("/");
+  await page.getByRole("button", { name: "New scenario" }).click();
+  await page.getByRole("button", { name: /Lyons Avenue corridor/ }).click();
+  await page.getByRole("button", { name: "Compare self-driving cars" }).click();
+  await expect(page.getByLabel("Self-driving share")).toHaveValue("50");
+  const started = () =>
+    page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api/live-comparisons") &&
+        r.request().method() === "POST",
+    );
+  await expect(page.getByRole("button", { name: "Play both" })).toBeVisible();
+  const drivers = started();
+  await page.getByLabel("Self-driving share").selectOption("100");
+  const { frame, network } = await (await drivers).json();
+  expect(frame.fixed.signals).toHaveLength(3);
+  expect(frame.running).toBe(false);
+  expect(network.weakComponents).toBe(1);
+  await page.getByLabel("Comparison speed").selectOption("16");
+  await page.getByRole("button", { name: "Play both" }).click();
+  const read = async () =>
+    (await request.get("/api/live-comparisons/" + frame.id)).json();
+  await expect
+    .poll(async () => (await read()).fixed.time, { timeout: 15000 })
+    .toBeGreaterThan(45);
+  await page.getByRole("button", { name: "Pause both" }).click();
+  await expect(page.getByRole("button", { name: "Play both" })).toBeVisible();
+  const { fixed, optimized } = await read();
+  expect(fixed.tick).toEqual(optimized.tick);
+  expect(fixed.metrics.requested).toEqual(optimized.metrics.requested);
+  expect(fixed.vehicles.length).toBeGreaterThan(0);
+  expect(optimized.vehicles.length).toBeGreaterThan(0);
+  for (const v of fixed.vehicles)
+    expect(["HUMAN", "AGGRESSIVE", "CONSERVATIVE"]).toContain(v.driver);
+  for (const v of optimized.vehicles) expect(v.driver).toBe("AUTONOMOUS");
+  const route = page.getByRole("region", { name: "Lyons Avenue queues" });
+  await route.getByRole("button", { name: /Orchard Village/ }).click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Approach comparison · Orchard Village",
+    }),
+  ).toBeVisible();
+  await route.getByRole("button", { name: "Whole corridor" }).click();
+  await expect(
+    page.getByRole("region", { name: "Live comparison trends" }),
+  ).toContainText("100% self-driving");
+  const signals = started();
+  await page
+    .getByRole("button", { name: /Can better signals shorten/ })
+    .click();
+  const switched = await (await signals).json();
+  expect(switched.frame.fixed.tick).toBe(0);
+  expect(switched.frame.optimized.signals).toHaveLength(3);
+  await expect(
+    page.getByRole("heading", { name: "Adaptive signals" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Turn comparison off" }).click();
 });

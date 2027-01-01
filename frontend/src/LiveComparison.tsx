@@ -12,6 +12,8 @@ import {
 } from "./roadComparisonHistory";
 import RoadRankings from "./RoadRankings";
 import TrafficMap, {
+  point,
+  isLyons,
   queueDifferenceColors,
   type RoadQueueComparison,
 } from "./TrafficMap";
@@ -110,11 +112,13 @@ function outcome(
 type Outcome = ReturnType<typeof outcome>;
 
 function ResultsSummary({
+  baseline,
   outcomes,
   controller,
   hasTraffic,
   longerQueue,
 }: {
+  baseline: string;
   outcomes: Outcome[];
   controller: string;
   hasTraffic: boolean;
@@ -129,7 +133,8 @@ function ResultsSummary({
       : gains.length
         ? controller + " is ahead so far"
         : losses.length
-          ? "Fixed timing is ahead so far"
+          ? (baseline === "Fixed" ? "Fixed timing" : "Human driving") +
+            " is ahead so far"
           : "No difference so far";
   return (
     <section
@@ -183,9 +188,11 @@ function ResultsSummary({
 }
 
 function OutcomeCard({
+  baseline,
   metric,
   optimizedName,
 }: {
+  baseline: string;
   metric: Outcome;
   optimizedName: string;
 }) {
@@ -193,7 +200,7 @@ function OutcomeCard({
     <div className="live-outcome">
       <strong>{metric.label}</strong>
       <span>
-        Fixed <b>{metric.fixed}</b>
+        {baseline} <b>{metric.fixed}</b>
       </span>
       <span>
         {optimizedName} <b>{metric.optimized}</b>
@@ -204,9 +211,11 @@ function OutcomeCard({
 }
 
 function ComparisonRun({
+  share,
   mode,
   layers,
 }: {
+  share: number | null;
   mode: Controller;
   layers: Record<string, boolean>;
 }) {
@@ -274,7 +283,16 @@ function ComparisonRun({
         keepalive: true,
       }).catch(() => {});
     }
-    api<Session>(root, { mode })
+    function onPageHide(event: PageTransitionEvent) {
+      if (!event.persisted && id) close(id);
+    }
+    window.addEventListener("pagehide", onPageHide);
+    api<Session>(
+      root,
+      share === null
+        ? { mode }
+        : { mode: "FIXED", selfDrivingShare: share / 100 },
+    )
       .then((value) => {
         id = value.frame.id;
         if (cancelled) return close(id);
@@ -286,11 +304,12 @@ function ComparisonRun({
         if (!cancelled) setError(e.message);
       });
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
       cancelled = true;
       clearTimeout(timer);
       if (id) close(id);
     };
-  }, [mode, acceptFrame]);
+  }, [mode, share, acceptFrame]);
 
   async function control(running: boolean, speed: number) {
     if (!frame) return;
@@ -324,7 +343,45 @@ function ComparisonRun({
     );
 
   const { fixed, optimized, running, speed } = frame;
-  const controller = controllerNames[mode];
+  const baseline = share === null ? "Fixed" : "Human only";
+  const controller =
+    share === null ? controllerNames[mode] : share + "% self-driving";
+  const corridor = isLyons(session.network);
+  const sites = corridor
+    ? fixed.signals
+        .map((signal) => session.network.junctions[signal.junction])
+        .sort((a, b) => a.x - b.x)
+    : [];
+  const queuesAt = (data: Snapshot, id: string) =>
+    data.roads.reduce(
+      (sum, r) => sum + (session.network.roads[r.id].to === id ? r.queue : 0),
+      0,
+    );
+  function zoomTo(id?: string) {
+    if (!session) return;
+    const network = session.network;
+    const site = id ? network.junctions[id] : null;
+    const nodes = Object.values(network.junctions);
+    const xs = nodes.map((n) => n.x),
+      ys = nodes.map((n) => n.y);
+    setSelection(id ? { kind: "junction", id } : null);
+    for (const map of maps.current)
+      map.fitBounds(
+        [
+          point(
+            network,
+            site ? site.x - 95 : Math.min(...xs),
+            site ? site.y + 95 : Math.max(...ys),
+          ),
+          point(
+            network,
+            site ? site.x + 95 : Math.max(...xs),
+            site ? site.y - 95 : Math.min(...ys),
+          ),
+        ],
+        { duration: 0, padding: site ? 18 : 42, maxZoom: 19 },
+      );
+  }
   const complete = fixed.time >= COMPARISON_SECONDS;
   const junction =
     selection?.kind === "junction"
@@ -418,8 +475,25 @@ function ComparisonRun({
         <span>
           <b>{number(fixed.metrics.requested)}</b> arrivals per run so far
         </span>
+        <a href="#compare-maps">Watch both maps ↓</a>
       </div>
+      {share !== null && (
+        <section className="panel trip-readout" aria-label="Trips finished">
+          <b>Trips finished</b>
+          <span>
+            {baseline} <strong>{number(fixed.metrics.exited)}</strong>
+          </span>
+          <span>
+            {controller} <strong>{number(optimized.metrics.exited)}</strong>
+          </span>
+          <small>
+            Same trips and fixed light settings. Each trip counts once, even
+            across several lights.
+          </small>
+        </section>
+      )}
       <ResultsSummary
+        baseline={baseline}
         outcomes={outcomes}
         controller={controller}
         hasTraffic={fixed.metrics.requested > 0}
@@ -428,6 +502,18 @@ function ComparisonRun({
       <details className="panel comparison-explainer">
         <summary>How to read the comparison</summary>
         <dl>
+          {share !== null && (
+            <div>
+              <dt>Why might driving itself help?</dt>
+              <dd>
+                At the default settings, an average human reacts in 0.8 seconds
+                and aims for a 1.3-second gap. An independent self-driving car
+                reacts in 0.2 seconds and aims for a 0.9-second gap. These are
+                model assumptions. A full road ahead can still block either
+                driver.
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Queues now</dt>
             <dd>
@@ -452,9 +538,9 @@ function ComparisonRun({
           <div>
             <dt>Fair comparison</dt>
             <dd>
-              Both runs receive the same arrivals and start empty. Look for
-              sustained differences in the charts. Use Experiments for repeated
-              trials across seeds.
+              Both runs receive the same arrivals and start empty. Switching
+              questions restarts both runs. Look for sustained differences in
+              the charts. Use Experiments for repeated trials across seeds.
             </dd>
           </div>
         </dl>
@@ -464,6 +550,7 @@ function ComparisonRun({
         <div className="live-outcomes" aria-label="Live impact">
           {outcomes.map((metric) => (
             <OutcomeCard
+              baseline={baseline}
               key={metric.label}
               metric={metric}
               optimizedName={controller}
@@ -472,10 +559,12 @@ function ComparisonRun({
         </div>
       </details>
       <LiveComparisonCharts
+        baseline={baseline}
         history={view.history}
-        optimizedName={controllerNames[mode]}
+        optimizedName={controller}
       />
       <section
+        id="compare-maps"
         className="panel queue-map-panel"
         aria-label="Map queue comparison"
       >
@@ -508,7 +597,7 @@ function ComparisonRun({
         <p>
           {showQueueDifference && (
             <>
-              Colors compare {controller} with fixed timing right now. Thicker
+              Colors compare {controller} with {baseline} right now. Thicker
               lines show larger differences.{" "}
             </>
           )}
@@ -544,7 +633,7 @@ function ComparisonRun({
             </div>
             <dl>
               <div>
-                <dt>Fixed</dt>
+                <dt>{baseline}</dt>
                 <dd>{number(selectedQueue.fixed)} queued</dd>
               </div>
               <div>
@@ -560,6 +649,7 @@ function ComparisonRun({
       </section>
       {selectedRoad && (
         <LiveComparisonCharts
+          baseline={baseline}
           key={selectedRoad.id}
           history={readRoadComparison(view.roadHistory, selectedRoad.id)}
           road={selectedRoad.from + " → " + selectedRoad.to}
@@ -567,10 +657,51 @@ function ComparisonRun({
           sampleInterval={view.roadHistory.interval}
         />
       )}
+      {corridor && (
+        <section className="panel lyons-route" aria-label="Lyons Avenue queues">
+          <div>
+            <strong>Lyons Avenue · west to east</strong>
+            <button
+              className="ghost"
+              disabled={busy || complete}
+              onClick={() => control(!running, speed)}
+            >
+              {running ? <Pause size={14} /> : <Play size={14} />}
+              {running ? "Pause maps" : "Play maps"} · {number(fixed.time, 0)} s
+            </button>
+            <span>
+              Queued now · {baseline} → {controller}
+            </span>
+          </div>
+          <div className="lyons-stops">
+            <button className="ghost" onClick={() => zoomTo()}>
+              Whole corridor
+            </button>
+            {sites.map((site) => (
+              <button key={site.id} onClick={() => zoomTo(site.id)}>
+                <b>{site.id}</b>
+                <span>
+                  {queuesAt(fixed, site.id)} → {queuesAt(optimized, site.id)}
+                </span>
+              </button>
+            ))}
+          </div>
+          <small>
+            Select a light to zoom both maps. Each count includes all four
+            approaches. The graphs cover the whole corridor.
+          </small>
+        </section>
+      )}
       <div className="live-maps">
         {[
-          { name: "Fixed signals", data: fixed },
-          { name: controllerNames[mode] + " signals", data: optimized },
+          {
+            name: share === null ? "Fixed signals" : "Human drivers only",
+            data: fixed,
+          },
+          {
+            name: share === null ? controller + " signals" : controller,
+            data: optimized,
+          },
         ].map(({ name, data }) => (
           <section className="panel live-map" key={name}>
             <div className="panel-heading">
@@ -592,6 +723,7 @@ function ComparisonRun({
               speed={speed}
               layers={layers}
               onMapReady={linkMap}
+              driverComparison={share === null ? undefined : controller}
               queueComparison={roadQueues}
               showQueueDifference={showQueueDifference}
               onSelect={(value) =>
@@ -603,6 +735,7 @@ function ComparisonRun({
         ))}
       </div>
       <RoadRankings
+        baseline={baseline}
         fixed={fixed}
         optimized={optimized}
         network={session.network}
@@ -624,9 +757,9 @@ function ComparisonRun({
               <thead>
                 <tr>
                   <th scope="col">Approach</th>
-                  <th scope="col">Fixed queue</th>
+                  <th scope="col">{baseline} queue</th>
                   <th scope="col">{controller} queue</th>
-                  <th scope="col">Fixed stopped time</th>
+                  <th scope="col">{baseline} stopped time</th>
                   <th scope="col">{controller} stopped time</th>
                 </tr>
               </thead>
@@ -670,45 +803,101 @@ function ComparisonRun({
 }
 
 export default function LiveComparison({
+  drivers,
+  onDrivers,
   layers,
 }: {
+  drivers: boolean;
+  onDrivers: (value: boolean) => void;
   layers: Record<string, boolean>;
 }) {
   const [mode, setMode] = useState<Controller>("ADAPTIVE");
+  const [share, setShare] = useState(50);
   const [run, setRun] = useState(0);
   return (
     <section className="live-comparison">
+      <div
+        className="question-picker"
+        role="group"
+        aria-label="What changes between runs?"
+      >
+        <button aria-pressed={!drivers} onClick={() => onDrivers(false)}>
+          Can better signals shorten the wait?
+        </button>
+        <button aria-pressed={drivers} onClick={() => onDrivers(true)}>
+          Do self-driving cars help?
+        </button>
+      </div>
       <div className="panel live-intro">
         <div>
           <h2>
-            <GitCompare size={18} /> Live signal comparison
+            <GitCompare size={18} />{" "}
+            {drivers
+              ? "Human vs. self-driving traffic"
+              : "Live signal comparison"}
           </h2>
-          <p>
-            Both simulations start empty with the same seeded arrivals,
-            destinations, driver mix and incidents. Only signal timing changes.
-          </p>
+          {drivers ? (
+            <p>
+              A line grows when cars arrive faster than they leave. A quicker
+              reaction to green can let more cars through before red. Does that
+              help drivers finish their trips, or just move the line to the next
+              light?
+            </p>
+          ) : (
+            <p>
+              A fixed light follows a timer. A responsive light can give a
+              longer green to a growing line. Both runs have the same drivers
+              and trips. Does changing the timing reduce the total wait?
+            </p>
+          )}
         </div>
-        <label>
-          Optimized controller{" "}
-          <select
-            value={mode}
-            onChange={(e) => setMode(e.target.value as Controller)}
-          >
-            <option value="ADAPTIVE">Adaptive</option>
-            <option value="MAX_PRESSURE">Max pressure</option>
-          </select>
-          <small className="controller-note">
-            {mode === "ADAPTIVE"
-              ? "Responds to waiting traffic."
-              : "Balances inbound queues against downstream space."}{" "}
-            Changing controller starts a fresh comparison.
-          </small>
-        </label>
+        {drivers ? (
+          <label>
+            Self-driving share
+            <select
+              aria-label="Self-driving share"
+              value={share}
+              onChange={(e) => setShare(+e.target.value)}
+            >
+              {[0, 25, 50, 75, 100].map((n) => (
+                <option value={n} key={n}>
+                  {n}%
+                </option>
+              ))}
+            </select>
+            <small className="controller-note">
+              Each new car has this chance of driving itself in the second run.
+              Changing it restarts both runs.
+            </small>
+          </label>
+        ) : (
+          <label>
+            Optimized controller{" "}
+            <select
+              value={mode}
+              onChange={(e) => setMode(e.target.value as Controller)}
+            >
+              <option value="ADAPTIVE">Adaptive</option>
+              <option value="MAX_PRESSURE">Max pressure</option>
+            </select>
+            <small className="controller-note">
+              {mode === "ADAPTIVE"
+                ? "Responds to waiting traffic."
+                : "Balances inbound queues against downstream space."}{" "}
+              Changing controller starts a fresh comparison.
+            </small>
+          </label>
+        )}
         <button className="ghost" onClick={() => setRun(run + 1)}>
           Restart both
         </button>
       </div>
-      <ComparisonRun key={mode + run} mode={mode} layers={layers} />
+      <ComparisonRun
+        share={drivers ? share : null}
+        key={(drivers ? "cars" + share : mode) + "-" + run}
+        mode={mode}
+        layers={layers}
+      />
     </section>
   );
 }

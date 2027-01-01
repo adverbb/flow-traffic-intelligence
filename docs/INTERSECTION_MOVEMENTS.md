@@ -28,7 +28,7 @@ OSM centerline references retrieved December 23, 2026: [McBean/Magic Mountain ex
 
 The four additional sites use April 11, 2017 peak-hour movement tables in the same City study. PDF pages 73–74 cover Wiley Canyon / Lyons, 79–80 Orchard Village / Lyons, 82–83 Orchard Village / Wiley Canyon and 88–89 Newhall Avenue / Lyons. Each period uses its own observed peak start. Where right turns were counted with zero dedicated right lanes, FLOW allows both movements from the outer through lane during the same green. This preserves approach lane totals. The shared lane assignment, receiving widths and speeds where tags are missing are modeling assumptions.
 
-The centerlines use simplified [western Lyons](https://api.openstreetmap.org/api/0.6/map?bbox=-118.559,34.377,-118.545,34.389), [eastern Lyons](https://api.openstreetmap.org/api/0.6/map?bbox=-118.545,34.373,-118.525,34.387) and [Orchard Village](https://api.openstreetmap.org/api/0.6/map?bbox=-118.560,34.389,-118.541,34.402) OSM observations. Each junction runs independently. Adjacent signals and their platoons are omitted. The four additions are outside the original experiment below.
+The centerlines use simplified [western Lyons](https://api.openstreetmap.org/api/0.6/map?bbox=-118.559,34.377,-118.545,34.389), [eastern Lyons](https://api.openstreetmap.org/api/0.6/map?bbox=-118.545,34.373,-118.525,34.387) and [Orchard Village](https://api.openstreetmap.org/api/0.6/map?bbox=-118.560,34.389,-118.541,34.402) OSM observations. These single-junction scenarios run independently. The [Lyons corridor](LYONS.md) separately connects the three sites on Lyons Avenue. Adjacent signals and their platoons are omitted. The four additions are outside the original experiment below.
 
 ## Six-strategy controlled experiment
 

@@ -56,6 +56,7 @@ export default function RoadRankings({
   fixed,
   optimized,
   network,
+  baseline,
   controller,
   selectedId,
   onSelect,
@@ -63,6 +64,7 @@ export default function RoadRankings({
   fixed: Snapshot;
   optimized: Snapshot;
   network: Network;
+  baseline: string;
   controller: string;
   selectedId?: string;
   onSelect: (id: string) => void;
@@ -125,8 +127,9 @@ export default function RoadRankings({
         </label>
       </div>
       <p className="panel-note">
-        Run so far · {number(fixed.time, 1)} s simulated. Each row shows fixed →{" "}
-        {controller}, followed by the change. Select a road to open its graphs.
+        Run so far · {number(fixed.time, 1)} s simulated. Each row shows{" "}
+        {baseline} → {controller}, followed by the change. Select a road to open
+        its graphs.
       </p>
       {fixed.time === 0 ? (
         <p className="panel-note">Play both runs to start ranking roads.</p>
