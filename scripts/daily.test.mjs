@@ -10,7 +10,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate, material, parse, plan, scenarios } from "./daily.mjs";
+import {
+  evaluate,
+  material,
+  pairedSignals,
+  parse,
+  plan,
+  scenarios,
+} from "./daily.mjs";
 
 const repeat = (n) => Array(10).fill(n);
 test("six-day rotation uses distinct seed blocks and repeats deterministically", () => {
@@ -74,3 +81,27 @@ test("unchanged observations skip, a material shift writes one snapshot and repl
     /No material shift/,
   );
 });
+
+for (const profile of scenarios) {
+  test(
+    profile + " isolates controller effects at each available driver mix",
+    () => {
+      const blocks = parse(reference(profile), profile, 1000);
+      const comparisons = pairedSignals(blocks);
+      assert.equal(comparisons.length, profile.endsWith("-100") ? 10 : 2);
+      for (const row of comparisons) {
+        assert.equal(row.more + row.same + row.less, 10);
+        assert(Number.isFinite(row.sd) && row.sd >= 0);
+        const fixed = blocks.reduce(
+          (s, b) => s + b.get("FIXED-" + row.share).finished,
+          0,
+        );
+        const treatment = blocks.reduce(
+          (s, b) => s + b.get(row.mode + "-" + row.share).finished,
+          0,
+        );
+        assert.equal(row.average, (treatment - fixed) / 10);
+      }
+    },
+  );
+}

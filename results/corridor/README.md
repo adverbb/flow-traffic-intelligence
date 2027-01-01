@@ -4,7 +4,7 @@
 
 ## What changed when demand rose?
 
-The reference dataset contains 420 ten-minute simulations. For each of six traffic profiles, ten seeds each replay the same requests across seven configurations. Demand scales the modeled entry rate for the period. At 100%, morning traffic requests 4,718 trips per hour and evening traffic requests 5,379.
+The reference dataset contains 580 ten-minute simulations. At normal demand, all three controllers are tested at five self-driving shares. At 75% and 125% demand, seven configurations vary one factor at a time. Each profile uses ten matched seeds. Demand scales the modeled entry rate for the period. At 100%, morning traffic requests 4,718 trips per hour and evening traffic requests 5,379.
 
 | Morning demand | Adaptive lights, change in trips | Adaptive lights, change in wait | 50% self-driving, change in trips | 50% self-driving, change in wait |
 |---|---:|---:|---:|---:|
@@ -16,6 +16,12 @@ Every column compares with fixed lights and human drivers at the same demand. Ad
 
 **Check the backlog.** At 125% evening demand, fixed lights and 50% self-driving completed 327.6 trips on average, up from 306.0. Another 333.7 requests were still waiting outside the modeled roads. A higher completion count can coexist with heavy congestion.
 
+## Do the two interventions work together?
+
+At normal demand and 50% self-driving, adaptive timing completed fewer trips than fixed timing in **all ten morning pairs and all ten evening pairs**. The differences averaged 17.6 fewer morning trips and 25.7 fewer evening trips. Stopped wait increased by 6.8 and 8.7 seconds respectively. Fewer requests were waiting outside the network, so looking only at admissions would give the opposite impression.
+
+The [paired tables](REFERENCE.md) compare each controller with fixed timing at the same self-driving share. Variation is reported as the sample standard deviation of ten paired trip differences. The model does not establish why these controllers fell behind. Phase changes, downstream blocking and trip length mix are candidates for further measurement.
+
 ## How to read the data
 
 - Each CSV row represents one simulation from empty roads. Seeds 1000–1009 form the reference. Compare rows within the same period, demand and seed. A seed generates both the requested trips and the random draws for vehicle types.
@@ -25,7 +31,7 @@ Every column compares with fixed lights and human drivers at the same demand. Ad
 
 ## Daily research and publication
 
-[GitHub Actions](../../.github/workflows/daily-research.yml) schedules a run at 13:37 UTC. Each UTC date selects one of six profiles and ten fresh seeds. Replaying the same date with the same engine reproduces the configuration. Each successful run uploads both CSV batches and a Markdown report for 30 days, even if no commit qualifies. The workflow summary shows the outcome.
+[GitHub Actions](../../.github/workflows/daily-research.yml) schedules a run at 13:37 UTC. Each UTC date selects one of six profiles and ten fresh seeds, producing 150 trials at normal demand or 70 otherwise. Replaying the same date with the same engine reproduces the configuration. Each successful run uploads both CSV batches and a Markdown report for 30 days, even if no commit qualifies. The workflow summary shows the outcome.
 
 For each treatment, the script compares today's paired effects with the last published effects for that same profile, starting with the reference. A commit requires both conditions for at least one metric.
 
@@ -48,4 +54,4 @@ java -cp engine/target/classes examples/CorridorTrials.java AM 100 1000
 node scripts/daily.mjs 2027-01-01
 ```
 
-The Java command prints 70 raw rows for one profile. Change the first argument to PM and choose 75, 100 or 125 for the second argument to reproduce the other profiles. The final command runs the daily pipeline for a chosen UTC date, writing a report and CSVs to `engine/target/daily/` and updating local snapshots only if the gate passes. Local commands never commit or push.
+The Java command prints 150 raw rows for one profile. Change the first argument to PM and choose 75, 100 or 125 for the second argument to reproduce the other profiles. The final command runs the daily pipeline for a chosen UTC date, writing a report and CSVs to `engine/target/daily/` and updating local snapshots only if the gate passes. Local commands never commit or push.

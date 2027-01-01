@@ -4,7 +4,7 @@
 
 **How much congestion can we reduce on the roads we already have?** FLOW simulates individual vehicles, then replays the same trips under different signal controllers or driver mixes. A standalone Java 21 engine powers both the interactive maps and reproducible experiments.
 
-[Explore 420 simulation runs](results/corridor/) · [See how the engine works](docs/ARCHITECTURE.md) · [Browse daily experiments](https://github.com/adverbb/flow-traffic-intelligence/actions/workflows/daily-research.yml)
+[Explore 580 simulation runs](results/corridor/) · [See how the engine works](docs/ARCHITECTURE.md) · [Browse daily experiments](https://github.com/adverbb/flow-traffic-intelligence/actions/workflows/daily-research.yml)
 
 ![Synchronized human and self-driving simulations across three lights on Lyons Avenue](docs/screenshots/lyons-corridor.png)
 
@@ -182,6 +182,8 @@ Browser interaction test while the backend runs on port 8080:
 cd frontend
 pnpm exec playwright test
 ```
+
+Full verification runs on pushes, pull requests and daily at 11:17 UTC. It also checks that the published tables match the raw data. Failed runs retain test diagnostics for seven days. The [separate research workflow](.github/workflows/daily-research.yml) runs at 13:37 UTC and only commits [material changes](results/corridor/README.md).
 
 The Playwright config defaults to installed Chrome. The CI workflow runs Maven verification, type/unused-symbol checking, dependency audits and browser integration tests. Set FLOW_BROWSER_CHANNEL to the supported alternative browser channel, or install Chrome for Testing with Playwright.
 

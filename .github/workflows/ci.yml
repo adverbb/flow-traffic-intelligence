@@ -1,10 +1,16 @@
 name: FLOW CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 11 * * *'
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -23,6 +29,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check research data and publication rules
+        run: |
+          node --test scripts/daily.test.mjs
+          node scripts/daily.mjs reference | diff -u results/corridor/REFERENCE.md -
       - run: mvn -B install
       - run: mvn -B -f server/pom.xml dependency:list -DincludeScope=runtime -DoutputFile=target/runtime-dependencies.txt
       - run: python scripts/check_maven_dependencies.py server/target/runtime-dependencies.txt
@@ -43,4 +53,18 @@ jobs:
           done
           curl --fail --silent http://localhost:8080/actuator/health
           cd frontend
-          FLOW_BROWSER_CHANNEL=chromium pnpm exec playwright test
+          FLOW_BROWSER_CHANNEL=chromium pnpm exec playwright test --reporter=line,html
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+      - name: Save test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-diagnostics
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            engine/target/surefire-reports/*.txt
+            server/target/surefire-reports/*.txt
+            frontend/playwright-report/
+            frontend/test-results/

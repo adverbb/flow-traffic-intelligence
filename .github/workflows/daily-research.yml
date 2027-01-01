@@ -46,7 +46,7 @@ jobs:
         run: |
           mvn -B -pl engine test
           node --test scripts/daily.test.mjs
-      - name: Run 70 matched simulations
+      - name: Run matched simulations for today’s demand profile
         run: |
           node scripts/daily.mjs
           cat engine/target/daily/report.md >> "$GITHUB_STEP_SUMMARY"

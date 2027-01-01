@@ -5,15 +5,14 @@ import { join } from "node:path";
 
 const header =
   "period,demand_pct,seed,signals,self_driving_pct,requested,entered,finished,pending,active,mean_wait_s,mean_queue_per_road,peak_queue,mean_travel_s,p95_travel_s";
-const variants = [
-  "FIXED-0",
-  "FIXED-25",
-  "FIXED-50",
-  "FIXED-75",
-  "FIXED-100",
-  "ADAPTIVE-0",
-  "MAX_PRESSURE-0",
-];
+function treatments(scenario) {
+  return ["FIXED", "ADAPTIVE", "MAX_PRESSURE"].flatMap((mode) =>
+    (mode === "FIXED" || scenario.endsWith("-100")
+      ? [0, 25, 50, 75, 100]
+      : [0]
+    ).map((share) => mode + "-" + share),
+  );
+}
 export const scenarios = [75, 100, 125].flatMap((demand) => [
   "AM-" + demand,
   "PM-" + demand,
@@ -22,9 +21,14 @@ const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const read = (file) => readFileSync(file, "utf8");
 
 export function parse(csv, scenario, seed) {
+  const variants = treatments(scenario);
   const [columns, ...lines] = csv.trim().split(/\r?\n/);
   assert.equal(columns, header);
-  assert.equal(lines.length, 70, "Expected ten complete blocks");
+  assert.equal(
+    lines.length,
+    variants.length * 10,
+    "Expected ten complete blocks",
+  );
   const blocks = new Map();
   for (const line of lines) {
     const [period, demand, id, mode, share, ...metrics] = line.split(",");
@@ -76,11 +80,13 @@ export function parse(csv, scenario, seed) {
       "Unmatched arrivals",
     );
   }
-  return pairs;
+  return pairs.map(
+    (block) => new Map(variants.map((name) => [name, block.get(name)])),
+  );
 }
 
 export function summarize(blocks) {
-  return variants.map((name) => {
+  return [...blocks[0].keys()].map((name) => {
     const observations = blocks.map((b) => b.get(name));
     const avg = (field) => mean(observations.map((r) => r[field]));
     return {
@@ -109,6 +115,7 @@ export function material(current, prior, threshold) {
 export function changes(rows, previous) {
   const findings = [];
   for (const [i, row] of rows.entries()) {
+    assert.equal(row.name, previous[i].name);
     for (const [metric, limit, unit] of [
       ["trips", 5, "percentage points in completed trips"],
       ["seconds", 10, "seconds in wait"],
@@ -127,6 +134,62 @@ export function changes(rows, previous) {
     }
   }
   return findings;
+}
+// Hold driver mix constant to distinguish the effect of signal timing from adoption.
+export function pairedSignals(blocks) {
+  const rows = [];
+  for (const key of blocks[0].keys()) {
+    const [mode, share] = key.split("-");
+    if (mode === "FIXED") continue;
+    const diff = (field) =>
+      blocks.map((b) => b.get(key)[field] - b.get("FIXED-" + share)[field]);
+    const finished = diff("finished");
+    const average = mean(finished);
+    const sd = Math.sqrt(
+      finished.reduce((total, x) => total + (x - average) ** 2, 0) /
+        (finished.length - 1),
+    );
+    rows.push({
+      mode,
+      share,
+      average,
+      sd,
+      more: finished.filter((n) => n > 0).length,
+      same: finished.filter((n) => n === 0).length,
+      less: finished.filter((n) => n < 0).length,
+      wait: mean(diff("wait")),
+      pending: mean(diff("pending")),
+    });
+  }
+  return rows;
+}
+function signalTable(blocks) {
+  return [
+    "### Changing only the signals",
+    "Each row subtracts fixed timing at the **same driver mix** and seed. Positive trip counts mean more trips finished. SD shows variation in the paired trip differences. The three counts show how often trips increased, tied or fell across the ten seeds.",
+    [
+      "| Controller | Self-driving | Extra trips | Trip SD | More / tie / fewer | Wait change (s) | Pending change |",
+      "|---|---:|---:|---:|---:|---:|---:|",
+      ...pairedSignals(blocks).map(
+        (r) =>
+          "| " +
+          (r.mode === "ADAPTIVE" ? "Adaptive" : "Max pressure") +
+          " | " +
+          r.share +
+          "% | " +
+          r.average.toFixed(1) +
+          " | " +
+          r.sd.toFixed(1) +
+          " | " +
+          [r.more, r.same, r.less].join(" / ") +
+          " | " +
+          r.wait.toFixed(1) +
+          " | " +
+          r.pending.toFixed(1) +
+          " |",
+      ),
+    ].join("\n"),
+  ].join("\n\n");
 }
 export function table(rows) {
   return [
@@ -169,7 +232,8 @@ export function evaluate(root, out, day, csv, revision) {
     ? "latest"
     : "reference";
   const before = read(join(root, previous, file));
-  const rows = summarize(parse(csv, scenario, seed));
+  const blocks = parse(csv, scenario, seed);
+  const rows = summarize(blocks);
   const findings = changes(rows, summarize(parse(before, scenario)));
   const report =
     [
@@ -183,6 +247,7 @@ export function evaluate(root, out, day, csv, revision) {
         revision,
       "Each row averages ten matched runs. Changes compare with fixed signals and human drivers. Negative wait changes mean less time stopped.",
       table(rows),
+      signalTable(blocks),
       "## Comparison with the " + previous + " batch",
       findings.length
         ? findings.map((f) => "- " + f).join("\n")
@@ -205,22 +270,22 @@ if (import.meta.main) {
   const root = "results/corridor";
   if (process.argv[2] === "reference") {
     console.log(
-      scenarios
-        .map(
-          (key) =>
-            "## " +
-            key.replace("-", " · ") +
-            "% demand\n\n" +
-            table(
-              summarize(
-                parse(read(join(root, "reference", key + ".csv")), key, 1000),
-              ),
-            ) +
-            "\n\n[Raw trials](reference/" +
-            key +
-            ".csv)",
-        )
-        .join("\n\n"),
+      "# Matched traffic trials\n\nThe first table for each profile compares all configurations with fixed timing and human drivers. The second isolates the effect of the controller. [Methods and interpretation](README.md)\n\n" +
+        scenarios
+          .map((key) => {
+            const blocks = parse(
+              read(join(root, "reference", key + ".csv")),
+              key,
+              1000,
+            );
+            return [
+              "## " + key.replace("-", " · ") + "% demand",
+              table(summarize(blocks)),
+              signalTable(blocks),
+              "[Raw trials](reference/" + key + ".csv)",
+            ].join("\n\n");
+          })
+          .join("\n\n"),
     );
   } else {
     const day = process.argv[2] ?? new Date().toISOString().slice(0, 10);

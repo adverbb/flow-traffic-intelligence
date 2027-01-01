@@ -42,7 +42,8 @@ public class CorridorTrials {
           Optimization.SignalMode.MAX_PRESSURE
         }) {
       for (int share : new int[] {0, 25, 50, 75, 100}) {
-        if (mode != Optimization.SignalMode.FIXED && share > 0) continue;
+        boolean interaction = mode != Optimization.SignalMode.FIXED && share > 0;
+        if (interaction && percent != 100) continue;
         var policy = Optimization.legacy(Simulation.Strategy.FIXED).withSignalMode(mode);
         var sim =
             new Simulation(
