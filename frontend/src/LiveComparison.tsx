@@ -133,8 +133,11 @@ function ResultsSummary({
       : gains.length
         ? controller + " is ahead so far"
         : losses.length
-          ? (baseline === "Fixed" ? "Fixed timing" : "Human driving") +
-            " is ahead so far"
+          ? (baseline === "Fixed"
+              ? "Fixed timing"
+              : baseline === "Human only"
+                ? "Human driving"
+                : baseline) + " is ahead so far"
           : "No difference so far";
   return (
     <section
@@ -210,13 +213,43 @@ function OutcomeCard({
   );
 }
 
-function ComparisonRun({
-  share,
-  mode,
+export type Replay = {
+  request: {
+    period: string;
+    demand: number;
+    seed: number;
+    mode: import("./researchData").Mode;
+    share: number;
+    signals: boolean;
+  };
+  names: [string, string];
+  expected: [number[], number[]];
+  date: string | null;
+};
+
+function matches(snapshot: Snapshot, expected: number[]) {
+  const m = snapshot.metrics;
+  return [
+    m.exited,
+    m.meanDelay,
+    m.performance?.meanQueue,
+    m.pending,
+    m.meanTravel,
+    m.p95Travel,
+  ].every(
+    (value, i) => value != null && Math.abs(value - expected[i]) <= 0.000050001,
+  );
+}
+
+export function ComparisonRun({
+  replay,
+  share = null,
+  mode = "ADAPTIVE",
   layers,
 }: {
-  share: number | null;
-  mode: Controller;
+  replay?: Replay;
+  share?: number | null;
+  mode?: Controller;
   layers: Record<string, boolean>;
 }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -288,10 +321,12 @@ function ComparisonRun({
     }
     window.addEventListener("pagehide", onPageHide);
     api<Session>(
-      root,
-      share === null
-        ? { mode }
-        : { mode: "FIXED", selfDrivingShare: share / 100 },
+      replay ? root + "/replay" : root,
+      replay
+        ? replay.request
+        : share === null
+          ? { mode }
+          : { mode: "FIXED", selfDrivingShare: share / 100 },
     )
       .then((value) => {
         id = value.frame.id;
@@ -309,7 +344,7 @@ function ComparisonRun({
       clearTimeout(timer);
       if (id) close(id);
     };
-  }, [mode, share, acceptFrame]);
+  }, [mode, share, acceptFrame, replay]);
 
   async function control(running: boolean, speed: number) {
     if (!frame) return;
@@ -343,9 +378,16 @@ function ComparisonRun({
     );
 
   const { fixed, optimized, running, speed } = frame;
-  const baseline = share === null ? "Fixed" : "Human only";
-  const controller =
-    share === null ? controllerNames[mode] : share + "% self-driving";
+  const baseline = replay
+    ? replay.names[0]
+    : share === null
+      ? "Fixed"
+      : "Human only";
+  const controller = replay
+    ? replay.names[1]
+    : share === null
+      ? controllerNames[mode]
+      : share + "% self-driving";
   const corridor = isLyons(session.network);
   const sites = corridor
     ? fixed.signals
@@ -382,7 +424,7 @@ function ComparisonRun({
         { duration: 0, padding: site ? 18 : 42, maxZoom: 19 },
       );
   }
-  const complete = fixed.time >= COMPARISON_SECONDS;
+  const complete = fixed.time >= (replay ? 600 : COMPARISON_SECONDS);
   const junction =
     selection?.kind === "junction"
       ? selection.id
@@ -475,7 +517,24 @@ function ComparisonRun({
         <span>
           <b>{number(fixed.metrics.requested)}</b> arrivals per run so far
         </span>
-        <a href="#compare-maps">Watch both maps ↓</a>
+        {replay ? (
+          <progress aria-label="Replay progress" max={600} value={fixed.time} />
+        ) : (
+          <a href="#compare-maps">Watch both maps ↓</a>
+        )}
+        {replay &&
+          complete &&
+          (matches(fixed, replay.expected[0]) &&
+          matches(optimized, replay.expected[1]) ? (
+            <strong role="status">
+              Both runs match all six published metrics.
+            </strong>
+          ) : (
+            <strong className="error" role="alert">
+              Replay differs from the published trial. The engine or dataset may
+              have changed.
+            </strong>
+          ))}
       </div>
       {share !== null && (
         <section className="panel trip-readout" aria-label="Trips finished">
@@ -661,14 +720,17 @@ function ComparisonRun({
         <section className="panel lyons-route" aria-label="Lyons Avenue queues">
           <div>
             <strong>Lyons Avenue · west to east</strong>
-            <button
-              className="ghost"
-              disabled={busy || complete}
-              onClick={() => control(!running, speed)}
-            >
-              {running ? <Pause size={14} /> : <Play size={14} />}
-              {running ? "Pause maps" : "Play maps"} · {number(fixed.time, 0)} s
-            </button>
+            {!replay && (
+              <button
+                className="ghost"
+                disabled={busy || complete}
+                onClick={() => control(!running, speed)}
+              >
+                {running ? <Pause size={14} /> : <Play size={14} />}
+                {running ? "Pause maps" : "Play maps"} · {number(fixed.time, 0)}{" "}
+                s
+              </button>
+            )}
             <span>
               Queued now · {baseline} → {controller}
             </span>
@@ -695,11 +757,19 @@ function ComparisonRun({
       <div className="live-maps">
         {[
           {
-            name: share === null ? "Fixed signals" : "Human drivers only",
+            name: replay
+              ? "Baseline · " + baseline
+              : share === null
+                ? "Fixed signals"
+                : "Human drivers only",
             data: fixed,
           },
           {
-            name: share === null ? controller + " signals" : controller,
+            name: replay
+              ? "Trial · " + controller
+              : share === null
+                ? controller + " signals"
+                : controller,
             data: optimized,
           },
         ].map(({ name, data }) => (
@@ -723,7 +793,10 @@ function ComparisonRun({
               speed={speed}
               layers={layers}
               onMapReady={linkMap}
-              driverComparison={share === null ? undefined : controller}
+              baselineLabel={baseline}
+              comparisonLabel={
+                replay || share !== null ? controller : "Optimized"
+              }
               queueComparison={roadQueues}
               showQueueDifference={showQueueDifference}
               onSelect={(value) =>

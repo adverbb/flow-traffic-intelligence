@@ -10,6 +10,30 @@ public final class LyonsCorridor {
 
   private LyonsCorridor() {}
 
+  public static final int TRIAL_MINUTES = 10;
+
+  /** Common protocol for published batches and interactive replay. */
+  public static Simulation.Config trialConfig(
+      Network graph, int percent, long seed, Optimization.SignalMode mode, int share) {
+    double demand =
+        graph.demandMovements.stream().mapToInt(Network.DemandMovement::count).sum()
+            / 3600.0
+            * (percent / 100.0);
+    return new Simulation.Config(
+        seed,
+        demand,
+        share / 100.0,
+        Simulation.Strategy.FIXED,
+        .1,
+        true,
+        4,
+        18.,
+        1.,
+        60.,
+        120.,
+        Optimization.legacy(Simulation.Strategy.FIXED).withSignalMode(mode));
+  }
+
   private static boolean internal(int site, String leg) {
     return (site > 0 && leg.equals(WEST)) || (site < SITES.size() - 1 && leg.equals(EAST));
   }

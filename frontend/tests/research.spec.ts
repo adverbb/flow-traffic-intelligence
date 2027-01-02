@@ -89,3 +89,40 @@ test("published batch appears without reloading and survives malformed or unavai
   await page.getByRole("button", { name: "Research", exact: true }).click();
   await expect(area).toContainText("20.6 more trips");
 });
+
+test("replay an individual matched trial from Research through verification", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(110000);
+  const reference = await (await request.get("/research.json")).json();
+  reference.latest = {};
+  await page.route("**/research.json", (r) => r.fulfill({ json: reference }));
+  await page.route(feed, (r) => r.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Research", exact: true }).click();
+  const area = page.locator(".research");
+  await area.getByRole("button", { name: "Do smarter signals help?" }).click();
+  await area.getByText(/See the ten matched runs/).click();
+  const start = page.waitForResponse((r) =>
+    r.url().endsWith("/live-comparisons/replay"),
+  );
+  await area.getByRole("button", { name: "Watch 1003" }).click();
+  const response = await start;
+  expect(response.request().postDataJSON()).toEqual({
+    period: "AM",
+    demand: 100,
+    seed: 1003,
+    mode: "ADAPTIVE",
+    share: 50,
+    signals: true,
+  });
+  expect(response.ok()).toBeTruthy();
+  await expect(area.locator(".live-map")).toHaveCount(2);
+  await area.getByLabel("Comparison speed").selectOption("16");
+  await expect(
+    area.getByText("Both runs match all six published metrics."),
+  ).toBeVisible({ timeout: 85000 });
+  await area.getByRole("button", { name: "Back to results" }).click();
+  await expect(area.getByRole("button", { name: "Watch 1003" })).toBeVisible();
+});

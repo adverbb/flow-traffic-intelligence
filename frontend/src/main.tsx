@@ -2863,6 +2863,7 @@ function App() {
           )}
           {page === "Research" && (
             <Research
+              layers={layers}
               jobs={jobs}
               onJob={(j) => {
                 setJob(j);

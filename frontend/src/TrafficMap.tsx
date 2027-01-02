@@ -402,7 +402,8 @@ export default function TrafficMap({
   onSelect,
   selected,
   onMapReady,
-  driverComparison,
+  baselineLabel,
+  comparisonLabel,
   queueComparison,
   showQueueDifference = false,
 }: {
@@ -414,7 +415,8 @@ export default function TrafficMap({
   onSelect: (s: Selection) => void;
   selected: Selection | null;
   onMapReady?: (map: GLMap) => () => void;
-  driverComparison?: string;
+  baselineLabel?: string;
+  comparisonLabel?: string;
   queueComparison?: RoadQueueComparison;
   showQueueDifference?: boolean;
 }) {
@@ -1417,11 +1419,13 @@ export default function TrafficMap({
           comparisonSelected: Boolean(queueComparison) && isSelected,
           tooltip: pair
             ? v.id +
-              (driverComparison ? " · Human only " : " · Fixed ") +
+              " · " +
+              baselineLabel +
+              " " +
               pair.fixed +
-              (driverComparison
-                ? " queued · " + driverComparison + " "
-                : " queued · Optimized ") +
+              " queued · " +
+              comparisonLabel +
+              " " +
               pair.optimized +
               " queued · " +
               (difference === 0
@@ -1684,7 +1688,8 @@ export default function TrafficMap({
     selected,
     overlay,
     roadHighlight,
-    driverComparison,
+    baselineLabel,
+    comparisonLabel,
     queueComparison,
     showQueueDifference,
   ]);

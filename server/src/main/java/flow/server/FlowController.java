@@ -26,6 +26,11 @@ public class FlowController {
     return service.startLiveComparison(request.mode(), request.selfDrivingShare());
   }
 
+  @PostMapping("/live-comparisons/replay")
+  public LiveSignalComparison.Started replay(@RequestBody LiveSignalComparison.Replay trial) {
+    return service.replay(trial);
+  }
+
   @GetMapping("/live-comparisons/{id}")
   public LiveSignalComparison.Frame liveComparison(@PathVariable("id") String id) {
     return service.liveComparisonFrame(id);

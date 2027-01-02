@@ -1,5 +1,4 @@
 import flow.LyonsCorridor;
-import flow.Network;
 import flow.Optimization;
 import flow.Simulation;
 import java.util.Locale;
@@ -30,10 +29,7 @@ public class CorridorTrials {
 
   static String batch(boolean evening, int percent, long seed) {
     var graph = LyonsCorridor.build(evening);
-    double demand =
-        graph.demandMovements.stream().mapToInt(Network.DemandMovement::count).sum()
-            / 3600.0
-            * (percent / 100.0);
+
     var rows = new StringBuilder();
     for (var mode :
         new Optimization.SignalMode[] {
@@ -44,24 +40,9 @@ public class CorridorTrials {
       for (int share : new int[] {0, 25, 50, 75, 100}) {
         boolean interaction = mode != Optimization.SignalMode.FIXED && share > 0;
         if (interaction && percent != 100) continue;
-        var policy = Optimization.legacy(Simulation.Strategy.FIXED).withSignalMode(mode);
         var sim =
-            new Simulation(
-                graph,
-                new Simulation.Config(
-                    seed,
-                    demand,
-                    share / 100.0,
-                    Simulation.Strategy.FIXED,
-                    .1,
-                    true,
-                    4,
-                    18.,
-                    1.,
-                    60.,
-                    120.,
-                    policy));
-        for (int minute = 0; minute < 10; minute++) {
+            new Simulation(graph, LyonsCorridor.trialConfig(graph, percent, seed, mode, share));
+        for (int minute = 0; minute < LyonsCorridor.TRIAL_MINUTES; minute++) {
           sim.run((int) (60 / Simulation.DT));
           sim.assertInvariants();
         }

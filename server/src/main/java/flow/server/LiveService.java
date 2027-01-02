@@ -158,12 +158,28 @@ public class LiveService {
 
   public synchronized LiveSignalComparison.Started startLiveComparison(
       Optimization.SignalMode mode, Double selfDrivingShare) {
+    checkCapacity();
+    return register(
+        source,
+        network,
+        new LiveSignalComparison(
+            network, simulation.effectiveConfig(), scenario().incidents(), mode, selfDrivingShare));
+  }
+
+  synchronized LiveSignalComparison.Started replay(LiveSignalComparison.Replay trial) {
+    checkCapacity();
+    var graph = trial.network();
+    return register("Lyons Avenue", graph, new LiveSignalComparison(graph, trial));
+  }
+
+  private void checkCapacity() {
     if (liveComparisons.size() >= 4)
       throw new IllegalStateException(
           "Too many live comparisons. Close another comparison and retry.");
-    var comparison =
-        new LiveSignalComparison(
-            network, simulation.effectiveConfig(), scenario().incidents(), mode, selfDrivingShare);
+  }
+
+  private LiveSignalComparison.Started register(
+      String source, Network network, LiveSignalComparison comparison) {
     var frame = comparison.frame();
     liveComparisons.put(frame.id(), comparison);
     return new LiveSignalComparison.Started(source, network, frame);
